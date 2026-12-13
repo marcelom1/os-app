@@ -22,10 +22,22 @@ export async function gerarPDF(os, cliente, emp) {
   doc.setTextColor(...COR);
   doc.setFont('helvetica', 'bold').setFontSize(20);
   doc.text(emp.titulo || 'Ordem de serviço', xTexto, y + 8);
-  doc.setTextColor(60);
-  doc.setFont('helvetica', 'normal').setFontSize(9.5);
-  const pag = doc.splitTextToSize(emp.pagamento || '', 120);
-  doc.text(pag, xTexto, y + 15);
+  // Dados da prestadora (Ajustes → Seus dados) e dados de pagamento
+  const larg = R - 48 - xTexto;
+  let yt = y + 14;
+  const linha = (txt, negrito = false) => {
+    if (!txt) return;
+    doc.setFont('helvetica', negrito ? 'bold' : 'normal').setFontSize(9).setTextColor(negrito ? 40 : 70);
+    const l = doc.splitTextToSize(txt, larg);
+    doc.text(l, xTexto, yt); yt += l.length * 3.9;
+  };
+  const nome = emp.razaoSocial || '';
+  linha([nome, emp.nomeFantasia && emp.nomeFantasia !== nome ? `(${emp.nomeFantasia})` : ''].filter(Boolean).join(' '), true);
+  linha(emp.documento ? `${emp.documento.length > 14 ? 'CNPJ' : 'CPF'}: ${emp.documento}` : '');
+  const cidadeP = [emp.municipio, emp.estado].filter(Boolean).join('/');
+  linha([[emp.endereco, emp.bairro].filter(Boolean).join(' - '), cidadeP, emp.cep ? 'CEP ' + emp.cep : ''].filter(Boolean).join(' · '));
+  linha([emp.telefone, emp.email].filter(Boolean).join(' · '));
+  if (emp.pagamento) { yt += nome ? 1.2 : 0; linha(emp.pagamento); }
 
   // Caixa com número e data
   doc.setDrawColor(...COR).setLineWidth(0.4);
@@ -38,7 +50,7 @@ export async function gerarPDF(os, cliente, emp) {
   doc.text('Data', R - 22, y + 19, { align: 'center' });
   doc.setFontSize(10).setTextColor(30);
   doc.text(dataBR(os.data), R - 22, y + 24, { align: 'center' });
-  y += 34;
+  y = Math.max(y + 34, yt + 4);
 
   // Dados do cliente
   const c = cliente || {};

@@ -856,6 +856,33 @@ function telaAjustes() {
     <a class="card" href="#/servicos"><div class="linha"><b>Serviços e preços</b><span>›</span></div>
       <div class="sub">${S.listar('servicos').length} serviços cadastrados</div></a>
 
+    <div class="secao busca-cnpj">
+      <h2>Seus dados (aparecem no topo do PDF)</h2>
+      <div class="campo"><label>Seu CNPJ (MEI)</label>
+        <div style="display:flex;gap:8px">
+          <input id="p-doc" inputmode="numeric" autocomplete="off" value="${esc(emp.documento || cnpjDoTexto(emp.pagamento))}" style="flex:1">
+          <button class="btn sec peq" id="p-buscar" type="button">🔎 Buscar</button>
+        </div>
+        <div class="ajuda" id="p-msg">${emp.razaoSocial ? '' : 'Toque em <b>Buscar</b> para preencher com os dados da Receita Federal.'}</div>
+      </div>
+      <div class="campo"><label>Razão social</label><input data-p="razaoSocial" value="${esc(emp.razaoSocial || '')}"></div>
+      <div class="campo"><label>Nome fantasia (opcional)</label><input data-p="nomeFantasia" value="${esc(emp.nomeFantasia || '')}"></div>
+      <div class="grade r">
+        <div class="campo"><label>Telefone / WhatsApp</label><input data-p="telefone" inputmode="tel" value="${esc(emp.telefone || '')}"></div>
+        <div class="campo"><label>E-mail</label><input data-p="email" type="email" value="${esc(emp.email || '')}"></div>
+      </div>
+      <div class="campo"><label>Endereço</label><input data-p="endereco" value="${esc(emp.endereco || '')}"></div>
+      <div class="grade r">
+        <div class="campo"><label>Bairro</label><input data-p="bairro" value="${esc(emp.bairro || '')}"></div>
+        <div class="campo"><label>CEP</label><input data-p="cep" inputmode="numeric" value="${esc(emp.cep || '')}"></div>
+      </div>
+      <div class="grade r">
+        <div class="campo"><label>Cidade</label><input data-p="municipio" value="${esc(emp.municipio || '')}"></div>
+        <div class="campo"><label>Estado</label><input data-p="estado" value="${esc(emp.estado || '')}"></div>
+      </div>
+      <button class="btn" id="p-salvar" type="button">Salvar seus dados</button>
+    </div>
+
     <div class="secao">
       <h2>Dados que aparecem no PDF</h2>
       <div class="campo"><label>Título</label><input id="e-titulo" value="${esc(emp.titulo)}"></div>
@@ -904,6 +931,29 @@ function telaAjustes() {
   };
   const semlogo = $('#e-semlogo');
   if (semlogo) semlogo.onclick = () => { emp.logo = ''; salvarEmpresa(emp); telaAjustes(); };
+  const lerPrestador = () => {
+    emp.documento = C.formatarDocumento($('#p-doc').value.trim());
+    $$('[data-p]').forEach(i => { emp[i.dataset.p] = i.value.trim(); });
+  };
+  $('#p-salvar').onclick = () => { lerPrestador(); salvarEmpresa(emp); toast('Seus dados foram salvos ✔'); };
+  $('#p-buscar').onclick = async () => {
+    const doc = C.soDigitos($('#p-doc').value);
+    const m = $('#p-msg'), aviso = (t, tipo = '') => { m.className = 'ajuda ' + tipo; m.innerHTML = t; };
+    if (doc.length !== 14) return aviso('Digite os 14 números do CNPJ.', 'aviso');
+    if (!C.cnpjValido(doc)) return aviso('CNPJ inválido — confira os números.', 'erro');
+    const bt = $('#p-buscar'); bt.disabled = true; bt.textContent = 'Buscando…';
+    aviso('Consultando a Receita Federal…');
+    try {
+      const d = await C.consultarCNPJ(doc);
+      $('#p-doc').value = d.documento;
+      $$('[data-p]').forEach(i => { if (d[i.dataset.p]) i.value = d[i.dataset.p]; });
+      lerPrestador(); salvarEmpresa(emp);
+      toast('✔ Dados da Receita preenchidos e salvos. Confira o telefone e o e-mail.', 5000);
+      aviso(`✔ Dados preenchidos e salvos: <b>${esc(d.razaoSocial)}</b>. Confira e ajuste se quiser (ex.: telefone).`, 'ok');
+    } catch (e) {
+      aviso(e.naoEncontrado ? 'CNPJ não encontrado na Receita.' : 'Não consegui consultar agora (sem internet?). Preencha à mão.', 'erro');
+    } finally { bt.disabled = false; bt.textContent = '🔎 Buscar'; }
+  };
   $('#e-salvar').onclick = () => {
     emp.titulo = $('#e-titulo').value.trim() || 'Ordem de serviço';
     emp.pagamento = $('#e-pag').value;
@@ -960,6 +1010,12 @@ function prepararComplemento(d) {
       delete o.acrescentarAnotacao;
     }
   }
+}
+
+// Acha um CNPJ escrito no texto (ex.: "Pix: 64.288.433/0001-77") para sugerir no campo
+function cnpjDoTexto(t) {
+  const m = String(t || '').match(/\d{2}\.?\d{3}\.?\d{3}\/?\d{4}-?\d{2}/);
+  return m && C.cnpjValido(C.soDigitos(m[0])) ? C.formatarDocumento(m[0]) : '';
 }
 
 function salvarEmpresa(emp) { emp.id = 'empresa'; S.gravar('config', emp); }
@@ -1053,7 +1109,7 @@ S.aoErro(e => {
 });
 
 // ================= INÍCIO =================
-const VERSAO_APP = '13';
+const VERSAO_APP = '14';
 if ('serviceWorker' in navigator) {
   // Procura versão nova ao abrir e sempre que o app volta para a tela
   navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(reg => {
