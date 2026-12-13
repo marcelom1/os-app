@@ -1,4 +1,5 @@
 // Geração do PDF da Ordem de Serviço (no próprio aparelho, sem internet).
+import { nativo, compartilharArquivo } from './nativo.js';
 import { calcItem, totaisOS, moeda, decimal, dataBR, numeroOS } from './calc.js';
 
 const COR = [122, 62, 101];
@@ -143,6 +144,7 @@ export function nomeArquivo(os, cliente) {
 
 // Compartilha (celular: WhatsApp, e-mail...) ou baixa (computador).
 export async function compartilharOuBaixar(doc, arquivo) {
+  if (nativo()) return compartilharArquivo(arquivo, doc.output('datauristring').split(',')[1], arquivo);
   const blob = doc.output('blob');
   const file = new File([blob], arquivo, { type: 'application/pdf' });
   if (navigator.canShare && navigator.canShare({ files: [file] }) && matchMedia('(pointer: coarse)').matches) {
@@ -157,6 +159,8 @@ export async function compartilharOuBaixar(doc, arquivo) {
 }
 
 export function abrirPDF(doc) {
+  // No app Android não há aba nova: abre a tela do Android para escolher o leitor de PDF
+  if (nativo()) return compartilharOuBaixar(doc, 'Ordem_de_servico.pdf');
   const url = URL.createObjectURL(doc.output('blob'));
   window.open(url, '_blank');
   setTimeout(() => URL.revokeObjectURL(url), 60000);

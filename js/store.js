@@ -2,6 +2,7 @@
 // As telas leem de uma cópia em memória (db.dados), mantida em dia pelo Firestore em tempo real.
 import * as fb from '../vendor/firebase.js';
 import { firebaseConfig } from './firebase-config.js';
+import { nativo, entrarGoogleNativo, sairNativo } from './nativo.js';
 
 export const COLECOES = ['clientes', 'servicos', 'ordens', 'config'];
 
@@ -33,6 +34,12 @@ export function iniciar() {
 export function aoLogin(cb) { return fb.onAuthStateChanged(auth, cb); }
 export function usuario() { return auth?.currentUser || null; }
 export async function entrar() {
+  // No app Android o login do Google é pela tela nativa (o Google bloqueia o login dentro do app)
+  if (nativo()) {
+    const token = await entrarGoogleNativo();
+    await fb.signInWithCredential(auth, fb.GoogleAuthProvider.credential(token));
+    return;
+  }
   const p = new fb.GoogleAuthProvider();
   p.setCustomParameters({ prompt: 'select_account' });
   try {
@@ -47,6 +54,7 @@ export async function entrar() {
 }
 export async function sair() {
   pararDeEscutar();
+  if (nativo()) await sairNativo();
   await fb.signOut(auth);
 }
 

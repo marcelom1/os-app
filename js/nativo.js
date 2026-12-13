@@ -1,0 +1,33 @@
+// Ponte com o app Android (Capacitor). No navegador comum, nativo() é false e nada disso é usado.
+
+export const nativo = () => !!window.Capacitor?.isNativePlatform?.();
+const chamar = (plugin, metodo, opcoes = {}) => window.Capacitor.nativePromise(plugin, metodo, opcoes);
+
+// Login do Google pela tela nativa do Android; devolve o idToken para o Firebase (JavaScript)
+export async function entrarGoogleNativo() {
+  const r = await chamar('FirebaseAuthentication', 'signInWithGoogle', {});
+  const token = r?.credential?.idToken;
+  if (!token) throw new Error('O Google não devolveu o login.');
+  return token;
+}
+export async function sairNativo() {
+  try { await chamar('FirebaseAuthentication', 'signOut', {}); } catch { /* já estava fora */ }
+}
+
+// Salva o arquivo no cache do app e abre a tela de compartilhar do Android (WhatsApp, e-mail, Drive...)
+export async function compartilharArquivo(nome, base64, titulo) {
+  const { uri } = await chamar('Filesystem', 'writeFile', { path: nome, data: base64, directory: 'CACHE' });
+  try {
+    await chamar('Share', 'share', { title: titulo || nome, files: [uri], dialogTitle: titulo || nome });
+  } catch (e) {
+    if (!/cancel/i.test(String(e?.message || e))) throw e;   // fechou a tela de compartilhar: tudo bem
+  }
+}
+
+// Texto -> base64 (aceita acentos)
+export function textoBase64(txt) {
+  const bytes = new TextEncoder().encode(txt);
+  let s = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(s);
+}

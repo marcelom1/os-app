@@ -4,6 +4,7 @@ import { gerarPDF, nomeArquivo, compartilharOuBaixar, abrirPDF } from './pdf.js'
 import * as C from './consulta.js';
 import { combobox } from './combo.js';
 import { iniciarPrivacidade } from './privacidade.js';
+import { nativo, compartilharArquivo, textoBase64 } from './nativo.js';
 
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
@@ -982,7 +983,9 @@ function telaAjustes() {
   };
   $('#sair').onclick = async () => { if (confirm('Sair da conta neste aparelho?')) await S.sair(); };
   $('#b-exportar').onclick = () => {
-    const blob = new Blob([JSON.stringify({ versao: 1, geradoEm: new Date().toISOString(), dados: S.db.dados }, null, 2)], { type: 'application/json' });
+    const json = JSON.stringify({ versao: 1, geradoEm: new Date().toISOString(), dados: S.db.dados }, null, 2);
+    if (nativo()) return compartilharArquivo(`backup-os-${hojeISO()}.json`, textoBase64(json), 'Backup das ordens de serviço').catch(e => toast('Não consegui salvar: ' + e.message, 5000));
+    const blob = new Blob([json], { type: 'application/json' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob); a.download = `backup-os-${hojeISO()}.json`; a.click();
   };
@@ -1129,7 +1132,7 @@ S.aoErro(e => {
 });
 
 // ================= INÍCIO =================
-const VERSAO_APP = '16';
+const VERSAO_APP = '17';
 if ('serviceWorker' in navigator) {
   // Procura versão nova ao abrir e sempre que o app volta para a tela
   navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(reg => {

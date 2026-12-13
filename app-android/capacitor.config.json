@@ -1,0 +1,18 @@
+{
+  "appId": "io.github.marcelom1.ordens",
+  "appName": "Ordens de Serviço",
+  "webDir": "www",
+  "server": {
+    "url": "https://marcelom1.github.io/os-app/#/ordens",
+    "errorPath": "sem-internet.html"
+  },
+  "android": {
+    "backgroundColor": "#7a3e65"
+  },
+  "plugins": {
+    "FirebaseAuthentication": {
+      "skipNativeAuth": true,
+      "providers": ["google.com"]
+    }
+  }
+}
