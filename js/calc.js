@@ -26,7 +26,7 @@ export function totaisOS(os) {
 
 export function arred(v, casas = 2) {
   const f = 10 ** casas;
-  return Math.round((v + Number.EPSILON) * f) / f;
+  return Math.round(Number((v * f).toFixed(6))) / f; // evita 18,585 virar 18,58
 }
 
 export function num(v) {

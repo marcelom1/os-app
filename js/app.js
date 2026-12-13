@@ -80,46 +80,132 @@ function rotearSemConfirmar() {
 }
 
 // ================= ORDENS =================
+const PREF = 'os-preferencias';
+const pref = Object.assign({ ordem: 'data-desc', cliente: '', ordemClientes: 'nome' }, JSON.parse(localStorage.getItem(PREF) || '{}'));
+const salvarPref = () => localStorage.setItem(PREF, JSON.stringify({ ordem: pref.ordem, cliente: pref.cliente, ordemClientes: pref.ordemClientes }));
 let filtroOrdens = { busca: '', status: 'todas' };
+const telaLarga = matchMedia('(min-width: 900px)');
+telaLarga.addEventListener('change', () => { if (!formAlterado && /^#\/(ordens|clientes)$/.test(location.hash)) rotearSemConfirmar(); });
+
+const ORDENS_SORT = {
+  'data-desc': ['Mais recentes', (a, b) => (b.data || '').localeCompare(a.data || '') || b.numero - a.numero],
+  'data-asc': ['Mais antigas', (a, b) => (a.data || '').localeCompare(b.data || '') || a.numero - b.numero],
+  'num-desc': ['Número (maior primeiro)', (a, b) => (Number(b.numero) || 0) - (Number(a.numero) || 0)],
+  'num-asc': ['Número (menor primeiro)', (a, b) => (Number(a.numero) || 0) - (Number(b.numero) || 0)],
+  'cliente': ['Cliente (A–Z)', (a, b) => porNome(nomeCurto(a), nomeCurto(b)) || (b.data || '').localeCompare(a.data || '')],
+  'valor-desc': ['Maior valor', (a, b) => totaisOS(b).total - totaisOS(a).total],
+};
+// Ao clicar no cabeçalho da tabela (computador)
+const COLUNA_SORT = { num: ['num-desc', 'num-asc'], data: ['data-desc', 'data-asc'], cliente: ['cliente', 'cliente'], valor: ['valor-desc', 'valor-desc'] };
+const MESES = ['Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho', 'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'];
+const nomeMes = ym => ym ? `${MESES[Number(ym.slice(5, 7)) - 1]} ${ym.slice(0, 4)}` : 'Sem data';
+
+function nomeCurto(o) {
+  const c = S.obter('clientes', o.clienteId);
+  return c ? (c.nomeFantasia || c.razaoSocial) : (o.clienteNome || 'Sem cliente');
+}
+function statusOS(o) {
+  if (historico(o)) return ['Histórico', 'st-orcamento', 'historico'];
+  return o.pago ? ['Paga', 'st-pronto', 'paga'] : ['A receber', 'st-andamento', 'receber'];
+}
+function resumoServicos(o) {
+  const nomes = [...new Set((o.itens || []).map(i => i.servicoNome).filter(n => n && n !== 'Desconto'))];
+  return nomes.join(', ');
+}
 
 function telaOrdens() {
   titulo('Ordens de Serviço'); abaAtiva('ordens');
+  const clientes = S.listar('clientes').sort((a, b) => porNome(a.nomeFantasia || a.razaoSocial, b.nomeFantasia || b.razaoSocial));
+  if (pref.cliente && !clientes.some(c => c.id === pref.cliente)) pref.cliente = '';
   app.innerHTML = `
     <div class="barra"><input type="search" id="busca" placeholder="Buscar por número, cliente ou serviço" value="${esc(filtroOrdens.busca)}"></div>
+    <div class="filtros">
+      <label class="sel"><span>Ordenar</span><select id="ordem">
+        ${Object.entries(ORDENS_SORT).map(([k, [t]]) => `<option value="${k}" ${pref.ordem === k ? 'selected' : ''}>${t}</option>`).join('')}
+      </select></label>
+      <label class="sel"><span>Cliente</span><select id="f-cli">
+        <option value="">Todos</option>
+        ${clientes.map(c => `<option value="${c.id}" ${pref.cliente === c.id ? 'selected' : ''}>${esc(c.nomeFantasia || c.razaoSocial)}</option>`).join('')}
+      </select></label>
+    </div>
     <div class="chips">
       ${[['todas', 'Todas'], ['receber', 'A receber'], ['pagas', 'Pagas']].map(([k, t]) =>
         `<button class="chip ${filtroOrdens.status === k ? 'ativo' : ''}" data-st="${k}">${t}</button>`).join('')}
     </div>
     ${semDados() ? boasVindas() : ''}
-    <div class="lista" id="lista"></div>
+    <div class="contagem" id="contagem"></div>
+    <div id="lista"></div>
     ${fab('#/ordem/nova')}`;
   ligarBoasVindas();
+
   const desenhar = () => {
     const b = semAcento(filtroOrdens.busca);
     const ordens = S.listar('ordens')
       .filter(o => filtroOrdens.status === 'todas' || (filtroOrdens.status === 'pagas' ? o.pago : !o.pago && !historico(o)))
+      .filter(o => !pref.cliente || o.clienteId === pref.cliente)
       .filter(o => {
         if (!b) return true;
         const c = S.obter('clientes', o.clienteId);
         const texto = [numeroOS(o.numero), o.numero, nomeCliente(c), ...(o.itens || []).flatMap(i => [i.servicoNome, i.complemento])].join(' ');
         return semAcento(texto).includes(b);
       })
-      .sort((a, b) => (Number(b.numero) || 0) - (Number(a.numero) || 0));
-    $('#lista').innerHTML = ordens.length ? ordens.map(o => {
-      const c = S.obter('clientes', o.clienteId);
-      const t = totaisOS(o);
-      return `<a class="card" href="#/ordem/${o.id}">
-        <div class="linha"><span class="num">OS ${numeroOS(o.numero)}</span><span class="sub" style="margin:0">${dataBR(o.data)}</span></div>
-        <div class="linha" style="margin-top:4px"><span>${esc(nomeCliente(c) || o.clienteNome || 'Sem cliente')}</span></div>
-        <div class="linha" style="margin-top:6px">
-          <span class="sub" style="margin:0">${esc((o.itens || []).map(i => i.servicoNome).filter(Boolean).join(', ') || o.observacoes || '')}</span>
-          <span style="display:flex;gap:8px;align-items:center">${historico(o) ? '' : `<span class="valor">${moeda(t.total)}</span>`}
-          ${historico(o) ? '<span class="status st-orcamento">Histórico</span>'
-            : `<span class="status ${o.pago ? 'st-pronto' : 'st-andamento'}">${o.pago ? 'Paga' : 'A receber'}</span>`}</span>
-        </div></a>`;
-    }).join('') : `<div class="vazio">Nenhuma ordem de serviço${b ? ' encontrada' : ''}.<br>Toque em <b>+</b> para criar.</div>`;
+      .sort(ORDENS_SORT[pref.ordem]?.[1] || ORDENS_SORT['data-desc'][1]);
+
+    const soma = l => l.reduce((s, o) => s + totaisOS(o).total, 0);
+    $('#contagem').innerHTML = ordens.length
+      ? `<b>${ordens.length}</b> ${ordens.length === 1 ? 'ordem' : 'ordens'} · <b>${moeda(soma(ordens))}</b>` : '';
+    if (!ordens.length) {
+      $('#lista').innerHTML = `<div class="vazio">Nenhuma ordem de serviço${b || pref.cliente || filtroOrdens.status !== 'todas' ? ' encontrada com esses filtros' : ''}.<br>Toque em <b>+</b> para criar.</div>`;
+      return;
+    }
+    // Agrupa por mês quando ordenado por data
+    const porData = pref.ordem.startsWith('data');
+    const grupos = [];
+    for (const o of ordens) {
+      const chave = porData ? (o.data || '').slice(0, 7) : '';
+      if (!grupos.length || grupos[grupos.length - 1].chave !== chave) grupos.push({ chave, itens: [] });
+      grupos[grupos.length - 1].itens.push(o);
+    }
+    const cab = g => porData ? `<div class="grupo"><span>${nomeMes(g.chave)}</span><span>${g.itens.length} OS · ${moeda(soma(g.itens))}</span></div>` : '';
+
+    if (telaLarga.matches) {
+      const seta = col => COLUNA_SORT[col].includes(pref.ordem) ? (pref.ordem.endsWith('asc') ? ' ▲' : ' ▼') : '';
+      $('#lista').innerHTML = `<div class="tabela">
+        <div class="tr th">
+          <button data-col="num">Nº${seta('num')}</button><button data-col="data">Data${seta('data')}</button>
+          <button data-col="cliente">Cliente${seta('cliente')}</button><span>Serviços</span>
+          <button data-col="valor" class="dir">Valor${seta('valor')}</button><span>Situação</span>
+        </div>
+        ${grupos.map(g => cab(g) + g.itens.map(o => {
+          const [st, cls, k] = statusOS(o);
+          return `<a class="tr st-${k}" href="#/ordem/${o.id}">
+            <span class="num">${numeroOS(o.numero)}</span><span>${dataBR(o.data)}</span>
+            <span class="cli">${esc(nomeCurto(o))}</span><span class="serv">${esc(resumoServicos(o))}</span>
+            <span class="dir valor">${historico(o) ? '—' : moeda(totaisOS(o).total)}</span>
+            <span><span class="status ${cls}">${st}</span></span></a>`;
+        }).join('')).join('')}
+      </div>`;
+      $$('.th button').forEach(bt => bt.onclick = () => {
+        const [primeira, segunda] = COLUNA_SORT[bt.dataset.col];
+        pref.ordem = pref.ordem === primeira ? segunda : primeira;
+        $('#ordem').value = pref.ordem; salvarPref(); desenhar();
+      });
+    } else {
+      $('#lista').innerHTML = grupos.map(g => cab(g) + '<div class="lista">' + g.itens.map(o => {
+        const [st, cls, k] = statusOS(o);
+        const n = (o.itens || []).filter(i => i.servicoNome !== 'Desconto').length;
+        return `<a class="card os st-${k}" href="#/ordem/${o.id}">
+          <div class="linha"><b class="cli">${esc(nomeCurto(o))}</b><b class="valor">${historico(o) ? '' : moeda(totaisOS(o).total)}</b></div>
+          <div class="linha meta"><span><span class="num">OS ${numeroOS(o.numero)}</span> · ${dataBR(o.data)}${n ? ` · ${n} ${n === 1 ? 'serviço' : 'serviços'}` : ''}</span>
+            <span class="status ${cls}">${st}</span></div>
+          ${resumoServicos(o) ? `<div class="serv">${esc(resumoServicos(o))}</div>` : ''}
+        </a>`;
+      }).join('') + '</div>').join('');
+    }
   };
   $('#busca').oninput = e => { filtroOrdens.busca = e.target.value; desenhar(); };
+  $('#ordem').onchange = e => { pref.ordem = e.target.value; salvarPref(); desenhar(); };
+  $('#f-cli').onchange = e => { pref.cliente = e.target.value; salvarPref(); desenhar(); };
   $$('.chip').forEach(ch => ch.onclick = () => {
     filtroOrdens.status = ch.dataset.st;
     $$('.chip').forEach(x => x.classList.toggle('ativo', x === ch));
@@ -217,29 +303,24 @@ function telaOrdem(id) {
   const marcar = () => { formAlterado = true; };
 
   function desenharItens() {
-    $('#itens').innerHTML = os.itens.map((it, i) => {
+    $('#itens').innerHTML = `<div class="item-cab"><span>#</span><span>Serviço</span><span>Complemento</span><span>Quant.</span><span>Faixa</span><span>Valor metro</span><span>Valor unit.</span><span class="dir">Total</span><span></span></div>` +
+    os.itens.map((it, i) => {
       const k = calcItem(it);
       const temServico = servicos.some(s => s.id === it.servicoId);
       return `<div class="item" data-i="${i}">
-        <div style="display:flex;gap:8px;align-items:center">
-          <select data-f="servicoId" style="flex:1">
-            <option value="">— serviço —</option>
-            ${servicos.map(s => `<option value="${s.id}" ${s.id === it.servicoId ? 'selected' : ''}>${esc(s.codigo)} - ${esc(s.descricao)}</option>`).join('')}
-            ${!temServico && it.servicoNome ? `<option value="" selected>${esc(it.servicoNome)}</option>` : ''}
-          </select>
-          <button class="rem" data-rem="${i}" title="Remover" type="button">✕</button>
-        </div>
-        <div class="campo" style="margin:8px 0 0"><input data-f="complemento" placeholder="Complemento (ex.: Plotagem CEM009 - larg. 1,90)" value="${esc(it.complemento)}"></div>
-        <div class="grade" style="grid-template-columns:repeat(4,1fr);margin-top:8px">
-          <div class="campo"><label>${it.porHora ? 'Horas' : 'Quant.'}</label><input data-f="quant" inputmode="decimal" placeholder="${it.porHora ? '1:30' : '0'}" value="${esc(decimal(it.quant))}"></div>
-          <div class="campo"><label>Faixa</label><input data-f="faixa" inputmode="decimal" value="${esc(decimal(it.faixa))}"></div>
-          <div class="campo"><label>Valor metro</label><input data-f="valorMetro" inputmode="decimal" value="${esc(valorCampo(it.valorMetro))}"></div>
-          <div class="campo"><label>${it.porHora ? 'Valor hora' : 'Valor unit.'}</label><input data-f="valorUnit" inputmode="decimal" value="${esc(valorCampo(it.valorUnit))}"></div>
-        </div>
-        <div class="linha" style="display:flex;justify-content:space-between;margin-top:8px;font-size:14px">
-          <span class="sub" data-metr>${k.metragem ? 'Metragem: ' + decimal(k.metragem) : ''}</span>
-          <b data-tot>${moeda(k.total)}</b>
-        </div>
+        <span class="item-num">${i + 1}</span>
+        <select data-f="servicoId" class="i-serv" aria-label="Serviço">
+          <option value="">— serviço —</option>
+          ${servicos.map(s => `<option value="${s.id}" ${s.id === it.servicoId ? 'selected' : ''}>${esc(s.codigo)} - ${esc(s.descricao)}</option>`).join('')}
+          ${!temServico && it.servicoNome ? `<option value="" selected>${esc(it.servicoNome)}</option>` : ''}
+        </select>
+        <button class="rem i-rem" data-rem="${i}" title="Remover este serviço" type="button">✕</button>
+        <input data-f="complemento" class="i-comp" aria-label="Complemento" placeholder="Complemento (ex.: CEM009 - larg. 1,90)" value="${esc(it.complemento)}">
+        <div class="campo i-q"><label>${it.porHora ? 'Horas' : 'Quant.'}</label><input data-f="quant" inputmode="decimal" placeholder="${it.porHora ? '1:30' : '0'}" value="${esc(decimal(it.quant))}"></div>
+        <div class="campo i-f"><label>Faixa</label><input data-f="faixa" inputmode="decimal" value="${esc(decimal(it.faixa))}"></div>
+        <div class="campo i-m"><label>R$/metro</label><input data-f="valorMetro" inputmode="decimal" value="${esc(valorCampo(it.valorMetro))}"></div>
+        <div class="campo i-u"><label>${it.porHora ? 'R$/hora' : 'R$ unit.'}</label><input data-f="valorUnit" inputmode="decimal" value="${esc(valorCampo(it.valorUnit))}"></div>
+        <div class="i-tot"><span class="sub" data-metr>${k.metragem ? decimal(k.metragem) + ' m' : ''}</span><b data-tot>${moeda(k.total)}</b></div>
       </div>`;
     }).join('');
 
@@ -261,7 +342,7 @@ function telaOrdem(id) {
           os.itens[i][f] = f === 'complemento' ? inp.value : (inp.value.trim() === '' ? '' : num(inp.value));
           const k = calcItem(os.itens[i]);
           el.querySelector('[data-tot]').textContent = moeda(k.total);
-          el.querySelector('[data-metr]').textContent = k.metragem ? 'Metragem: ' + decimal(k.metragem) : '';
+          el.querySelector('[data-metr]').textContent = k.metragem ? decimal(k.metragem) + ' m' : '';
           marcar(); desenharTotais();
         };
       });
@@ -349,22 +430,42 @@ function escolherPDF(doc, nome) {
 let buscaClientes = '';
 function telaClientes() {
   titulo('Clientes'); abaAtiva('clientes');
+  const ORD = {
+    nome: ['Nome (A–Z)', (a, b) => porNome(a.c.nomeFantasia || a.c.razaoSocial, b.c.nomeFantasia || b.c.razaoSocial)],
+    codigo: ['Código', (a, b) => (a.c.codigo || 0) - (b.c.codigo || 0)],
+    total: ['Maior faturamento', (a, b) => b.total - a.total],
+    qtd: ['Mais ordens', (a, b) => b.qtd - a.qtd],
+    recente: ['Última OS mais recente', (a, b) => (b.ultima || '').localeCompare(a.ultima || '')],
+  };
+  if (!ORD[pref.ordemClientes]) pref.ordemClientes = 'nome';
   app.innerHTML = `
     <div class="barra"><input type="search" id="busca" placeholder="Buscar cliente" value="${esc(buscaClientes)}"></div>
+    <div class="filtros"><label class="sel"><span>Ordenar</span><select id="ordem">
+      ${Object.entries(ORD).map(([k, [t]]) => `<option value="${k}" ${pref.ordemClientes === k ? 'selected' : ''}>${t}</option>`).join('')}
+    </select></label></div>
     <div class="lista" id="lista"></div>
     ${fab('#/cliente/novo')}`;
+  const stats = {};
+  for (const o of S.listar('ordens')) {
+    const st = stats[o.clienteId] ||= { qtd: 0, total: 0, ultima: '' };
+    st.qtd++; st.total += totaisOS(o).total;
+    if ((o.data || '') > st.ultima) st.ultima = o.data;
+  }
   const desenhar = () => {
     const b = semAcento(buscaClientes);
     const lista = S.listar('clientes')
       .filter(c => !b || semAcento([c.codigo, c.razaoSocial, c.nomeFantasia, c.documento, c.municipio, c.telefone].join(' ')).includes(b))
-      .sort((a, b) => porNome(a.razaoSocial, b.razaoSocial));
-    $('#lista').innerHTML = lista.length ? lista.map(c => `
+      .map(c => ({ c, ...(stats[c.id] || { qtd: 0, total: 0, ultima: '' }) }))
+      .sort(ORD[pref.ordemClientes][1]);
+    $('#lista').innerHTML = lista.length ? lista.map(({ c, qtd, total, ultima }) => `
       <a class="card" href="#/cliente/${c.id}">
-        <div class="linha"><b>${esc(c.razaoSocial || c.nomeFantasia)}</b><span class="sub" style="margin:0">#${esc(c.codigo)}</span></div>
-        <div class="sub">${esc([c.nomeFantasia !== c.razaoSocial ? c.nomeFantasia : '', c.municipio, c.telefone].filter(Boolean).join(' · '))}</div>
+        <div class="linha"><b class="cli">${esc(c.nomeFantasia || c.razaoSocial)}</b><b class="valor">${qtd ? moeda(total) : ''}</b></div>
+        <div class="serv">${esc([c.nomeFantasia && semAcento(c.nomeFantasia) !== semAcento(c.razaoSocial) ? c.razaoSocial : '', c.municipio].filter(Boolean).join(' · ')) || '&nbsp;'}</div>
+        <div class="meta">${qtd ? `<b>${qtd}</b> OS · última em ${dataBR(ultima)}` : 'Nenhuma OS ainda'}</div>
       </a>`).join('') : '<div class="vazio">Nenhum cliente. Toque em <b>+</b> para cadastrar.</div>';
   };
   $('#busca').oninput = e => { buscaClientes = e.target.value; desenhar(); };
+  $('#ordem').onchange = e => { pref.ordemClientes = e.target.value; salvarPref(); desenhar(); };
   desenhar();
 }
 

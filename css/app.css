@@ -170,3 +170,88 @@ body.sem-login { padding-left: 0; }
 .btn.google { background: #fff; color: #3c4043; border: 1px solid #dadce0; display: flex; align-items: center; gap: 10px; padding: 12px 22px; font-weight: 500; }
 .btn.google:hover { background: #f8f9fa; }
 .erro-login { color: var(--erro); font-size: 14px; }
+
+/* ===== Listas mais legíveis ===== */
+.filtros { display: flex; gap: 8px; margin-bottom: 10px; flex-wrap: wrap; }
+.filtros .sel { display: flex; align-items: center; gap: 6px; background: #fff; border: 1px solid var(--borda); border-radius: 8px; padding: 0 0 0 10px; flex: 1; min-width: 160px; }
+.filtros .sel span { font-size: 13px; color: var(--cinza); white-space: nowrap; }
+.filtros .sel select { border: 0; padding: 9px 8px; background: transparent; min-width: 0; }
+.contagem { font-size: 14px; color: var(--cinza); margin: 2px 2px 10px; }
+.contagem b { color: var(--texto); }
+.grupo {
+  display: flex; justify-content: space-between; gap: 8px; align-items: baseline;
+  margin: 18px 2px 8px; padding-bottom: 4px; border-bottom: 2px solid var(--cor-clara);
+  font-weight: 700; color: var(--cor); font-size: 15px;
+}
+.grupo span:last-child { font-weight: 600; color: var(--cinza); font-size: 13px; }
+#lista > .grupo:first-child, .tabela > .grupo:nth-child(2) { margin-top: 4px; }
+
+#lista .card { border-left: 5px solid var(--borda); }
+#lista .card.st-paga, .tr.st-paga { border-left-color: #7cc79a; }
+#lista .card.st-receber, .tr.st-receber { border-left-color: #f0a640; }
+#lista .card.st-historico, .tr.st-historico { border-left-color: #cfd8dc; }
+.card .cli { font-size: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.card .valor { font-size: 16px; white-space: nowrap; }
+.card .meta { margin-top: 6px; font-size: 13.5px; color: var(--cinza); }
+.card .serv { margin-top: 6px; font-size: 13px; color: var(--cinza); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.card .num { font-weight: 700; color: var(--cor); }
+
+/* Tabela (computador) */
+.tabela { background: #fff; border: 1px solid var(--borda); border-radius: var(--raio); overflow: hidden; }
+.tabela .grupo { margin: 0; padding: 10px 14px 6px; border-bottom: 1px solid var(--borda); background: var(--cor-clara); }
+.tr {
+  display: grid; grid-template-columns: 70px 100px minmax(140px, 1.2fr) 2fr 120px 110px; gap: 12px; align-items: center;
+  padding: 10px 14px; border-bottom: 1px solid #f0ecee; border-left: 5px solid transparent;
+  color: inherit; text-decoration: none; font-size: 14.5px;
+}
+.tr:nth-of-type(even):not(.th) { background: #fcfafb; }
+a.tr:hover { background: var(--cor-clara); }
+.tr .num { font-weight: 700; color: var(--cor); }
+.tr .cli { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tr .serv { color: var(--cinza); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13.5px; }
+.tr .valor { font-weight: 700; }
+.dir { text-align: right; }
+.th { background: #f6f2f4; font-size: 12.5px; color: var(--cinza); font-weight: 700; text-transform: uppercase; letter-spacing: .03em; border-left-color: #f6f2f4; }
+.th button { all: unset; cursor: pointer; }
+.th button:hover { color: var(--cor); }
+
+/* ===== Serviços dentro da OS ===== */
+.item {
+  position: relative; display: grid; gap: 8px; align-items: end;
+  grid-template-columns: 26px repeat(4, minmax(0, 1fr)) 34px;
+  grid-template-areas: "n serv serv serv serv rem" "n comp comp comp comp comp" "n q f m u u" "n tot tot tot tot tot";
+  padding: 12px 10px; margin-bottom: 0; border: 0; border-radius: 0; border-bottom: 1px solid var(--borda);
+}
+.item:nth-of-type(even) { background: #fcf8fb; }
+.item-num {
+  grid-area: n; align-self: start; width: 24px; height: 24px; border-radius: 50%;
+  background: var(--cor); color: #fff; font-size: 12px; font-weight: 700; display: flex; align-items: center; justify-content: center; margin-top: 8px;
+}
+.i-serv { grid-area: serv; font-weight: 600; }
+.i-rem { grid-area: rem; align-self: center; }
+.i-comp { grid-area: comp; }
+.i-q { grid-area: q; } .i-f { grid-area: f; } .i-m { grid-area: m; } .i-u { grid-area: u; }
+.item .campo { margin: 0; min-width: 0; }
+.item .campo label { font-size: 12px; white-space: nowrap; }
+.item input, .item select { padding: 9px 8px; min-width: 0; }
+.i-tot { grid-area: tot; display: flex; justify-content: space-between; align-items: baseline; font-size: 15px; }
+.i-tot b { color: var(--cor); }
+.item-cab { display: none; }
+#itens { border: 1px solid var(--borda); border-radius: 10px; overflow: hidden; margin-bottom: 10px; }
+
+@media (min-width: 900px) {
+  .item, .item-cab {
+    grid-template-columns: 26px minmax(130px, 1.3fr) minmax(150px, 2fr) 70px 58px 84px 90px 96px 30px;
+    grid-template-areas: "n serv comp q f m u tot rem"; align-items: center; padding: 6px 10px;
+  }
+  .item-cab {
+    display: grid; gap: 8px; background: #f6f2f4; font-size: 12px; font-weight: 700; color: var(--cinza);
+    text-transform: uppercase; letter-spacing: .02em; padding: 8px 10px; border-bottom: 1px solid var(--borda);
+  }
+  .item .campo label { display: none; }
+  .item input, .item select { padding: 7px 8px; font-size: 14.5px; }
+  .item-num { margin-top: 0; align-self: center; }
+  .i-tot { flex-direction: column; align-items: flex-end; font-size: 14.5px; gap: 0; }
+  .i-tot .sub { font-size: 11.5px; margin: 0; }
+  main { max-width: 1100px; }
+}
