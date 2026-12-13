@@ -103,12 +103,16 @@ export function novoId() {
 }
 
 // Importa um backup (adiciona/atualiza; não apaga o que já existe).
-export async function importar(dados) {
+// mesclar: só grava os campos que vierem no arquivo, mantendo os demais do registro.
+export async function importar(dados, mesclar = false) {
   const itens = [];
   for (const c of COLECOES) for (const r of Object.values(dados[c] || {})) if (r && r.id && !r.excluido) itens.push([c, r]);
   for (let i = 0; i < itens.length; i += 400) {
     const lote = fb.writeBatch(fs);
-    for (const [c, r] of itens.slice(i, i + 400)) lote.set(fb.doc(fs, c, String(r.id)), limpo(r));
+    for (const [c, r] of itens.slice(i, i + 400)) {
+      if (mesclar) lote.set(fb.doc(fs, c, String(r.id)), limpo(r), { merge: true });
+      else lote.set(fb.doc(fs, c, String(r.id)), limpo(r));
+    }
     await lote.commit();
   }
   return itens.length;

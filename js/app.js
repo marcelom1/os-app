@@ -126,7 +126,7 @@ function nomeCurto(o) {
   const c = S.obter('clientes', o.clienteId);
   return c ? (c.nomeFantasia || c.razaoSocial) : (o.clienteNome || 'Sem cliente');
 }
-const tagNF = o => o.notaFiscal ? `<span class="tag-nf" title="Nota fiscal emitida">NF${o.numeroNF ? ' ' + esc(o.numeroNF) : ''}</span>` : '';
+const tagNF = o => o.notaFiscal ? `<span class="tag-nf" title="Nota fiscal emitida${o.dataNF ? ' em ' + dataBR(o.dataNF) : ''}">NF${o.numeroNF ? ' ' + esc(o.numeroNF) : ''}</span>` : '';
 function statusOS(o) {
   if (historico(o)) return ['Histórico', 'st-orcamento', 'historico'];
   return o.pago ? ['Paga', 'st-pronto', 'paga'] : ['A receber', 'st-andamento', 'receber'];
@@ -289,7 +289,7 @@ function telaOrdem(id) {
   } else if (id.startsWith('duplicar:')) {
     nova = true;
     const orig = S.obter('ordens', id.slice(9));
-    os = { ...structuredClone(orig || {}), id: S.novoId(), numero: S.proximoNumeroOS(), data: hojeISO(), pago: false, dataPagamento: '', notaFiscal: false, numeroNF: '' };
+    os = { ...structuredClone(orig || {}), id: S.novoId(), numero: S.proximoNumeroOS(), data: hojeISO(), pago: false, dataPagamento: '', notaFiscal: false, numeroNF: '', dataNF: '' };
     delete os.atualizadoEm; delete os.importada; delete os.anotacoes; delete os.criadoEm; delete os.criadoPor; delete os.atualizadoPor;
   } else if (id === 'nova' || id === 'rascunho') {
     nova = true;
@@ -339,7 +339,10 @@ function telaOrdem(id) {
           <button type="button" data-nf="1" class="${os.notaFiscal ? 'ativo' : ''}">🧾 Com nota</button>
         </div>
       </div>
-      <div class="campo" id="campo-nnf" ${os.notaFiscal ? '' : 'hidden'}><label>Número da nota (opcional)</label><input id="f-nnf" inputmode="numeric" value="${esc(os.numeroNF || '')}" placeholder="Ex.: 123"></div>
+      <div class="grade" id="campo-nnf" ${os.notaFiscal ? '' : 'hidden'}>
+        <div class="campo"><label>Número da nota (opcional)</label><input id="f-nnf" inputmode="numeric" value="${esc(os.numeroNF || '')}" placeholder="Ex.: 123"></div>
+        <div class="campo"><label>Emitida em</label><input id="f-dnf" type="date" value="${esc(os.dataNF || '')}"></div>
+      </div>
       <label style="display:flex;gap:10px;align-items:center;margin-top:6px">
         <input type="checkbox" id="f-pago" style="width:auto" ${os.pago ? 'checked' : ''}> <b>Pagamento recebido</b>
       </label>
@@ -476,10 +479,12 @@ function telaOrdem(id) {
     os.notaFiscal = bt.dataset.nf === '1';
     $$('#f-nf button').forEach(x => x.classList.toggle('ativo', x === bt));
     $('#campo-nnf').hidden = !os.notaFiscal;
-    if (!os.notaFiscal) { os.numeroNF = ''; $('#f-nnf').value = ''; }
+    if (!os.notaFiscal) { os.numeroNF = ''; os.dataNF = ''; $('#f-nnf').value = ''; $('#f-dnf').value = ''; }
+    else if (!os.dataNF) { os.dataNF = hojeISO(); $('#f-dnf').value = os.dataNF; }
     marcar();
   });
   $('#f-nnf').oninput = e => { os.numeroNF = e.target.value.trim(); marcar(); };
+  $('#f-dnf').oninput = e => { os.dataNF = e.target.value; marcar(); };
 
   function validarESalvar() {
     if (!os.numero) { toast('Informe o número da OS.'); return false; }
@@ -774,7 +779,10 @@ function telaResumo() {
   const total = l => l.reduce((s, o) => s + totaisOS(o).total, 0);
   const recebidoMes = ordens.filter(o => o.pago && (o.dataPagamento || o.data || '').startsWith(mesResumo));
   const aReceber = ordens.filter(o => !o.pago && !historico(o));
-  const doAno = ordens.filter(o => (o.data || '').startsWith(ano));
+  // Para faturamento/MEI vale a data de emissão da nota (quando tem nota); senão, a data da OS
+  const dataF = o => (o.notaFiscal && o.dataNF) || o.data || '';
+  const doAno = ordens.filter(o => dataF(o).startsWith(ano));
+  const doMesF = ordens.filter(o => dataF(o).startsWith(mesResumo));
   const limite = num(S.empresa().limiteMei) || 81000;
   const comNota = l => l.filter(o => o.notaFiscal);
   const semNota = l => l.filter(o => !o.notaFiscal);
@@ -785,7 +793,7 @@ function telaResumo() {
   const pctSem = Math.max(0, Math.min(100, pctTot) - pct);
 
   const meses = Array.from({ length: 12 }, (_, i) => `${ano}-${String(i + 1).padStart(2, '0')}`)
-    .map(m => { const l = doAno.filter(o => o.data.startsWith(m)); return { m, com: total(comNota(l)), sem: total(semNota(l)) }; })
+    .map(m => { const l = doAno.filter(o => dataF(o).startsWith(m)); return { m, com: total(comNota(l)), sem: total(semNota(l)) }; })
     .filter(x => x.com || x.sem || x.m === mesResumo);
   const porCliente = {};
   for (const o of doMes) porCliente[o.clienteId] = (porCliente[o.clienteId] || 0) + totaisOS(o).total;
@@ -814,8 +822,8 @@ function telaResumo() {
       <h2>Com nota × sem nota</h2>
       <div class="nf-resumo">
         <div><span class="rot">No mês</span>
-          <div class="nf-l"><span>🧾 Com nota</span><b>${moeda(total(comNota(doMes)))}</b></div>
-          <div class="nf-l"><span>Sem nota</span><b>${moeda(total(semNota(doMes)))}</b></div></div>
+          <div class="nf-l"><span>🧾 Com nota</span><b>${moeda(total(comNota(doMesF)))}</b></div>
+          <div class="nf-l"><span>Sem nota</span><b>${moeda(total(semNota(doMesF)))}</b></div></div>
         <div><span class="rot">Em ${ano}</span>
           <div class="nf-l"><span>🧾 Com nota</span><b>${moeda(total(comNota(doAno)))}</b></div>
           <div class="nf-l"><span>Sem nota</span><b>${moeda(total(semNota(doAno)))}</b></div></div>
@@ -826,7 +834,7 @@ function telaResumo() {
           ${meses.map(x => `<div class="nf-tr ${x.m === mesResumo ? 'atual' : ''}"><span>${nomeMes(x.m)}</span><span>${moeda(x.com)}</span><span>${moeda(x.sem)}</span><b>${moeda(x.com + x.sem)}</b></div>`).join('')}
           <div class="nf-tr tot"><span>Total</span><span>${moeda(total(comNota(doAno)))}</span><span>${moeda(total(semNota(doAno)))}</span><b>${moeda(total(doAno))}</b></div>
         </div>
-        <div class="ajuda">Pela data da OS. Marque "Com nota" na OS quando emitir a nota fiscal.</div>
+        <div class="ajuda">OS com nota contam pela data de emissão da nota; sem nota, pela data da OS. Marque "Com nota" na OS quando emitir a nota fiscal.</div>
       </details>
     </div>
     <div class="secao"><h2>Por cliente no mês</h2>
@@ -916,11 +924,42 @@ async function importarArquivo(f) {
   try {
     const j = JSON.parse(await f.text());
     if (!j.dados) throw new Error('arquivo inválido');
-    if (!confirm('Importar os dados deste arquivo?')) return;
+    const complementar = j.modo === 'complementar';
+    if (!confirm(complementar ? `${j.descricao || 'Completar os dados com este arquivo'}.\n\nNada do que já existe é apagado. Continuar?` : 'Importar os dados deste arquivo?')) return;
     toast('Importando...', 10000);
-    const n = await S.importar(j.dados);
+    if (complementar) prepararComplemento(j.dados);
+    const n = await S.importar(j.dados, complementar);
     toast(`${n} registros importados ✔`);
   } catch (err) { toast('Não foi possível importar: ' + err.message, 5000); }
+}
+
+// Arquivo "complementar": acrescenta informações sem sobrescrever o que já existe.
+// - cliente com CNPJ já cadastrado usa o cadastro existente; cliente novo sem código ganha o próximo código
+// - OS nova sem número ganha os próximos números (em ordem de data); OS existente mantém o número
+// - "acrescentarAnotacao" é somado às anotações internas que já existem
+function prepararComplemento(d) {
+  const mapa = {};
+  let cod = S.proximoCodigo('clientes');
+  for (const [k, c] of Object.entries(d.clientes || {})) {
+    if (S.obter('clientes', c.id)) { delete c.codigo; continue; }
+    const doc = C.soDigitos(c.documento);
+    const igual = doc && S.listar('clientes').find(x => C.soDigitos(x.documento) === doc);
+    if (igual) { mapa[c.id] = igual.id; delete d.clientes[k]; continue; }
+    if (!c.codigo) c.codigo = cod++;
+  }
+  let n = S.proximoNumeroOS();
+  const ordens = Object.values(d.ordens || {}).sort((a, b) => (a.data || '').localeCompare(b.data || ''));
+  for (const o of ordens) {
+    if (mapa[o.clienteId]) o.clienteId = mapa[o.clienteId];
+    const atual = S.obter('ordens', o.id);
+    if (atual) delete o.numero;
+    else if (!o.numero) o.numero = n++;
+    if (o.acrescentarAnotacao) {
+      const ant = atual?.anotacoes || '';
+      o.anotacoes = ant.includes(o.acrescentarAnotacao) ? ant : [ant, o.acrescentarAnotacao].filter(Boolean).join('\n');
+      delete o.acrescentarAnotacao;
+    }
+  }
 }
 
 function salvarEmpresa(emp) { emp.id = 'empresa'; S.gravar('config', emp); }
@@ -1014,7 +1053,7 @@ S.aoErro(e => {
 });
 
 // ================= INÍCIO =================
-const VERSAO_APP = '12';
+const VERSAO_APP = '13';
 if ('serviceWorker' in navigator) {
   // Procura versão nova ao abrir e sempre que o app volta para a tela
   navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(reg => {
