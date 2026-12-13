@@ -105,7 +105,7 @@ function intervalo(p) {
     default: return null;
   }
 }
-let filtroOrdens = { busca: '', status: 'todas' };
+let filtroOrdens = { busca: '', status: 'todas', nota: '' };
 const telaLarga = matchMedia('(min-width: 900px)');
 telaLarga.addEventListener('change', () => { if (!formAlterado && /^#\/(ordens|clientes)$/.test(location.hash)) rotearSemConfirmar(); });
 
@@ -126,6 +126,7 @@ function nomeCurto(o) {
   const c = S.obter('clientes', o.clienteId);
   return c ? (c.nomeFantasia || c.razaoSocial) : (o.clienteNome || 'Sem cliente');
 }
+const tagNF = o => o.notaFiscal ? `<span class="tag-nf" title="Nota fiscal emitida">NF${o.numeroNF ? ' ' + esc(o.numeroNF) : ''}</span>` : '';
 function statusOS(o) {
   if (historico(o)) return ['Histórico', 'st-orcamento', 'historico'];
   return o.pago ? ['Paga', 'st-pronto', 'paga'] : ['A receber', 'st-andamento', 'receber'];
@@ -161,6 +162,9 @@ function telaOrdens() {
     <div class="chips">
       ${[['todas', 'Todas'], ['receber', 'A receber'], ['pagas', 'Pagas']].map(([k, t]) =>
         `<button class="chip ${filtroOrdens.status === k ? 'ativo' : ''}" data-st="${k}">${t}</button>`).join('')}
+      <span class="chip-sep"></span>
+      ${[['com', 'Com nota'], ['sem', 'Sem nota']].map(([k, t]) =>
+        `<button class="chip ${filtroOrdens.nota === k ? 'ativo' : ''}" data-nf="${k}">${t}</button>`).join('')}
     </div>
     ${semDados() ? boasVindas() : ''}
     <div class="contagem" id="contagem"></div>
@@ -173,18 +177,19 @@ function telaOrdens() {
     const per = intervalo(pref.periodo);
     const ordens = S.listar('ordens')
       .filter(o => filtroOrdens.status === 'todas' || (filtroOrdens.status === 'pagas' ? o.pago : !o.pago && !historico(o)))
+      .filter(o => !filtroOrdens.nota || (filtroOrdens.nota === 'com') === !!o.notaFiscal)
       .filter(o => !pref.cliente || o.clienteId === pref.cliente)
       .filter(o => !per || ((o.data || '') >= per[0] && (o.data || '') <= per[1]))
       .filter(o => {
         if (!b) return true;
         const c = S.obter('clientes', o.clienteId);
-        const texto = [numeroOS(o.numero), o.numero, nomeCliente(c), ...(o.itens || []).flatMap(i => [i.servicoNome, i.complemento])].join(' ');
+        const texto = [numeroOS(o.numero), o.numero, nomeCliente(c), o.numeroNF ? 'nf ' + o.numeroNF : '', ...(o.itens || []).flatMap(i => [i.servicoNome, i.complemento])].join(' ');
         return semAcento(texto).includes(b);
       })
       .sort(ORDENS_SORT[pref.ordem]?.[1] || ORDENS_SORT['data-desc'][1]);
 
     const soma = l => l.reduce((s, o) => s + totaisOS(o).total, 0);
-    const filtrando = per || pref.cliente || filtroOrdens.status !== 'todas' || b;
+    const filtrando = per || pref.cliente || filtroOrdens.status !== 'todas' || filtroOrdens.nota || b;
     $('#contagem').innerHTML = ordens.length || filtrando
       ? `<b>${ordens.length}</b> ${ordens.length === 1 ? 'ordem' : 'ordens'} · <b>${moeda(soma(ordens))}</b>`
         + (per ? ` <span class="per">${per[0] === '0000-01-01' ? 'até' : dataBR(per[0]) + ' a'} ${per[1] === '9999-12-31' ? 'hoje' : dataBR(per[1])}</span>` : '')
@@ -192,10 +197,10 @@ function telaOrdens() {
     const lp = $('#limpar');
     if (lp) lp.onclick = () => {
       Object.assign(pref, { periodo: 'tudo', cliente: '', de: '', ate: '' }); salvarPref();
-      filtroOrdens = { busca: '', status: 'todas' }; telaOrdens();
+      filtroOrdens = { busca: '', status: 'todas', nota: '' }; telaOrdens();
     };
     if (!ordens.length) {
-      $('#lista').innerHTML = `<div class="vazio">Nenhuma ordem de serviço${b || pref.cliente || per || filtroOrdens.status !== 'todas' ? ' encontrada com esses filtros' : ''}.<br>Toque em <b>+</b> para criar.</div>`;
+      $('#lista').innerHTML = `<div class="vazio">Nenhuma ordem de serviço${filtrando ? ' encontrada com esses filtros' : ''}.<br>Toque em <b>+</b> para criar.</div>`;
       return;
     }
     // Agrupa por mês quando ordenado por data
@@ -222,7 +227,7 @@ function telaOrdens() {
             <span class="num">${numeroOS(o.numero)}</span><span>${dataBR(o.data)}</span>
             <span class="cli">${esc(nomeCurto(o))}</span><span class="serv">${esc(resumoServicos(o))}</span>
             <span class="dir valor">${historico(o) ? '—' : moeda(totaisOS(o).total)}</span>
-            <span><span class="status ${cls}">${st}</span></span></a>`;
+            <span class="sits"><span class="status ${cls}">${st}</span>${tagNF(o)}</span></a>`;
         }).join('')).join('')}
       </div>`;
       $$('.th button').forEach(bt => bt.onclick = () => {
@@ -237,7 +242,7 @@ function telaOrdens() {
         return `<a class="card os st-${k}" href="#/ordem/${o.id}">
           <div class="linha"><b class="cli">${esc(nomeCurto(o))}</b><b class="valor">${historico(o) ? '' : moeda(totaisOS(o).total)}</b></div>
           <div class="linha meta"><span><span class="num">OS ${numeroOS(o.numero)}</span> · ${dataBR(o.data)}${n ? ` · ${n} ${n === 1 ? 'serviço' : 'serviços'}` : ''}</span>
-            <span class="status ${cls}">${st}</span></div>
+            <span class="sits">${tagNF(o)}<span class="status ${cls}">${st}</span></span></div>
           ${resumoServicos(o) ? `<div class="serv">${esc(resumoServicos(o))}</div>` : ''}
         </a>`;
       }).join('') + '</div>').join('');
@@ -249,9 +254,15 @@ function telaOrdens() {
   $('#f-per').onchange = e => { pref.periodo = e.target.value; $('#datas').hidden = pref.periodo !== 'perso'; salvarPref(); desenhar(); };
   $('#f-de').onchange = e => { pref.de = e.target.value; salvarPref(); desenhar(); };
   $('#f-ate').onchange = e => { pref.ate = e.target.value; salvarPref(); desenhar(); };
-  $$('.chip').forEach(ch => ch.onclick = () => {
+  $$('.chip[data-st]').forEach(ch => ch.onclick = () => {
     filtroOrdens.status = ch.dataset.st;
-    $$('.chip').forEach(x => x.classList.toggle('ativo', x === ch));
+    $$('.chip[data-st]').forEach(x => x.classList.toggle('ativo', x === ch));
+    desenhar();
+  });
+  // "Com nota" / "Sem nota": tocar de novo no mesmo desmarca
+  $$('.chip[data-nf]').forEach(ch => ch.onclick = () => {
+    filtroOrdens.nota = filtroOrdens.nota === ch.dataset.nf ? '' : ch.dataset.nf;
+    $$('.chip[data-nf]').forEach(x => x.classList.toggle('ativo', x.dataset.nf === filtroOrdens.nota));
     desenhar();
   });
   desenhar();
@@ -278,7 +289,7 @@ function telaOrdem(id) {
   } else if (id.startsWith('duplicar:')) {
     nova = true;
     const orig = S.obter('ordens', id.slice(9));
-    os = { ...structuredClone(orig || {}), id: S.novoId(), numero: S.proximoNumeroOS(), data: hojeISO(), pago: false, dataPagamento: '' };
+    os = { ...structuredClone(orig || {}), id: S.novoId(), numero: S.proximoNumeroOS(), data: hojeISO(), pago: false, dataPagamento: '', notaFiscal: false, numeroNF: '' };
     delete os.atualizadoEm; delete os.importada; delete os.anotacoes; delete os.criadoEm; delete os.criadoPor; delete os.atualizadoPor;
   } else if (id === 'nova' || id === 'rascunho') {
     nova = true;
@@ -322,6 +333,13 @@ function telaOrdem(id) {
     <div class="secao">
       <div class="campo"><label>Observações (aparece no PDF)</label><textarea id="f-obs">${esc(os.observacoes)}</textarea></div>
       <div class="campo"><label>🔒 Anotações internas (só vocês veem, não vão no PDF)</label><textarea id="f-anot" style="background:#fffbea">${esc(os.anotacoes || '')}</textarea></div>
+      <div class="campo"><label>Nota fiscal</label>
+        <div class="seg" id="f-nf">
+          <button type="button" data-nf="0" class="${os.notaFiscal ? '' : 'ativo'}">Sem nota</button>
+          <button type="button" data-nf="1" class="${os.notaFiscal ? 'ativo' : ''}">🧾 Com nota</button>
+        </div>
+      </div>
+      <div class="campo" id="campo-nnf" ${os.notaFiscal ? '' : 'hidden'}><label>Número da nota (opcional)</label><input id="f-nnf" inputmode="numeric" value="${esc(os.numeroNF || '')}" placeholder="Ex.: 123"></div>
       <label style="display:flex;gap:10px;align-items:center;margin-top:6px">
         <input type="checkbox" id="f-pago" style="width:auto" ${os.pago ? 'checked' : ''}> <b>Pagamento recebido</b>
       </label>
@@ -454,6 +472,14 @@ function telaOrdem(id) {
     marcar();
   };
   $('#f-dtpag').oninput = e => { os.dataPagamento = e.target.value; marcar(); };
+  $$('#f-nf button').forEach(bt => bt.onclick = () => {
+    os.notaFiscal = bt.dataset.nf === '1';
+    $$('#f-nf button').forEach(x => x.classList.toggle('ativo', x === bt));
+    $('#campo-nnf').hidden = !os.notaFiscal;
+    if (!os.notaFiscal) { os.numeroNF = ''; $('#f-nnf').value = ''; }
+    marcar();
+  });
+  $('#f-nnf').oninput = e => { os.numeroNF = e.target.value.trim(); marcar(); };
 
   function validarESalvar() {
     if (!os.numero) { toast('Informe o número da OS.'); return false; }
@@ -752,6 +778,11 @@ function telaResumo() {
   const limite = num(S.empresa().limiteMei) || 81000;
   const pct = Math.min(100, (total(doAno) / limite) * 100);
 
+  const comNota = l => l.filter(o => o.notaFiscal);
+  const semNota = l => l.filter(o => !o.notaFiscal);
+  const meses = Array.from({ length: 12 }, (_, i) => `${ano}-${String(i + 1).padStart(2, '0')}`)
+    .map(m => { const l = doAno.filter(o => o.data.startsWith(m)); return { m, com: total(comNota(l)), sem: total(semNota(l)) }; })
+    .filter(x => x.com || x.sem || x.m === mesResumo);
   const porCliente = {};
   for (const o of doMes) porCliente[o.clienteId] = (porCliente[o.clienteId] || 0) + totaisOS(o).total;
   const ranking = Object.entries(porCliente).sort((a, b) => b[1] - a[1]);
@@ -768,6 +799,25 @@ function telaResumo() {
       <h2>Faturamento ${ano} × limite do MEI</h2>
       <div class="linha" style="display:flex;justify-content:space-between"><b>${moeda(total(doAno))}</b><span class="sub" style="margin:0">de ${moeda(limite)} (${pct.toFixed(0)}%)</span></div>
       <div class="barra-mei"><div style="width:${pct}%"></div></div>
+    </div>
+    <div class="secao" style="margin-bottom:14px">
+      <h2>Com nota × sem nota</h2>
+      <div class="nf-resumo">
+        <div><span class="rot">No mês</span>
+          <div class="nf-l"><span>🧾 Com nota</span><b>${moeda(total(comNota(doMes)))}</b></div>
+          <div class="nf-l"><span>Sem nota</span><b>${moeda(total(semNota(doMes)))}</b></div></div>
+        <div><span class="rot">Em ${ano}</span>
+          <div class="nf-l"><span>🧾 Com nota</span><b>${moeda(total(comNota(doAno)))}</b></div>
+          <div class="nf-l"><span>Sem nota</span><b>${moeda(total(semNota(doAno)))}</b></div></div>
+      </div>
+      <details class="nf-meses" ${telaLarga.matches ? 'open' : ''}><summary>Mês a mês em ${ano} (para o relatório mensal do MEI)</summary>
+        <div class="nf-tab">
+          <div class="nf-tr th"><span>Mês</span><span>Com nota</span><span>Sem nota</span><span>Total</span></div>
+          ${meses.map(x => `<div class="nf-tr ${x.m === mesResumo ? 'atual' : ''}"><span>${nomeMes(x.m)}</span><span>${moeda(x.com)}</span><span>${moeda(x.sem)}</span><b>${moeda(x.com + x.sem)}</b></div>`).join('')}
+          <div class="nf-tr tot"><span>Total</span><span>${moeda(total(comNota(doAno)))}</span><span>${moeda(total(semNota(doAno)))}</span><b>${moeda(total(doAno))}</b></div>
+        </div>
+        <div class="ajuda">Pela data da OS. Marque "Com nota" na OS quando emitir a nota fiscal.</div>
+      </details>
     </div>
     <div class="secao"><h2>Por cliente no mês</h2>
       ${ranking.length ? ranking.map(([cid, v]) => {
@@ -954,7 +1004,7 @@ S.aoErro(e => {
 });
 
 // ================= INÍCIO =================
-const VERSAO_APP = '9';
+const VERSAO_APP = '10';
 if ('serviceWorker' in navigator) {
   // Procura versão nova ao abrir e sempre que o app volta para a tela
   navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(reg => {
