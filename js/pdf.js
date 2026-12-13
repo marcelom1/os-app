@@ -80,7 +80,7 @@ export async function gerarPDF(os, cliente, emp) {
     margin: { left: L, right: 210 - R },
     theme: 'grid',
     styles: { fontSize: 9, cellPadding: 1.8, lineColor: [200, 190, 196], lineWidth: 0.2, textColor: 30, valign: 'middle' },
-    headStyles: { fillColor: COR, textColor: 255, fontStyle: 'bold', halign: 'center' },
+    headStyles: { fillColor: COR, textColor: 255, fontStyle: 'bold', halign: 'center', fontSize: 8 },
     footStyles: { fillColor: [244, 233, 240], textColor: [60, 30, 50], fontStyle: 'bold' },
     head: [
       [{ content: 'Serviços executados', colSpan: 8, styles: { halign: 'left' } }],
@@ -93,9 +93,9 @@ export async function gerarPDF(os, cliente, emp) {
     ]],
     columnStyles: {
       0: { cellWidth: 30 }, 1: { cellWidth: 'auto' },
-      2: { halign: 'right', cellWidth: 15 }, 3: { halign: 'right', cellWidth: 12 },
-      4: { halign: 'right', cellWidth: 19 }, 5: { halign: 'right', cellWidth: 20 },
-      6: { halign: 'right', cellWidth: 21 }, 7: { halign: 'right', cellWidth: 24 },
+      2: { halign: 'right', cellWidth: 14 }, 3: { halign: 'right', cellWidth: 12 },
+      4: { halign: 'right', cellWidth: 18 }, 5: { halign: 'right', cellWidth: 19 },
+      6: { halign: 'right', cellWidth: 23 }, 7: { halign: 'right', cellWidth: 25 },
     },
     didParseCell(d) {
       if (d.section === 'foot' && d.column.index >= 2) d.cell.styles.halign = 'right';

@@ -17,7 +17,7 @@ export function totaisOS(os) {
   let quant = 0, metragem = 0, total = 0;
   for (const it of os.itens || []) {
     const c = calcItem(it);
-    quant += num(it.quant);
+    if (num(it.valorUnit) >= 0) quant += num(it.quant); // linha de desconto não entra na soma
     metragem += c.metragem;
     total += c.total;
   }

@@ -150,7 +150,7 @@ function telaOrdem(id) {
     nova = true;
     const orig = S.obter('ordens', id.slice(9));
     os = { ...structuredClone(orig || {}), id: S.novoId(), numero: S.proximoNumeroOS(), data: hojeISO(), pago: false, dataPagamento: '' };
-    delete os.atualizadoEm; delete os.importada; delete os.criadoEm; delete os.criadoPor; delete os.atualizadoPor;
+    delete os.atualizadoEm; delete os.importada; delete os.anotacoes; delete os.criadoEm; delete os.criadoPor; delete os.atualizadoPor;
   } else if (id === 'nova' || id === 'rascunho') {
     nova = true;
     os = { id: S.novoId(), numero: S.proximoNumeroOS(), data: hojeISO(), clienteId: '', itens: [itemVazio()], observacoes: '', pago: false, dataPagamento: '' };
@@ -183,7 +183,7 @@ function telaOrdem(id) {
           </select>
           <button class="btn sec peq" id="novo-cliente" type="button" title="Cadastrar novo cliente">+ Novo</button>
         </div>
-        ${os.importada ? `<div class="ajuda">OS importada da planilha antiga (só número, cliente e data). Pode completar os serviços se quiser.</div>` : ''}
+        ${os.importada && !(o0 => o0.itens?.some(i => i.servicoId || i.complemento))(os) ? `<div class="ajuda">OS importada da planilha antiga (só número, cliente e data). Pode completar os serviços se quiser.</div>` : ''}
       </div>
     </div>
 
@@ -195,6 +195,7 @@ function telaOrdem(id) {
 
     <div class="secao">
       <div class="campo"><label>Observações (aparece no PDF)</label><textarea id="f-obs">${esc(os.observacoes)}</textarea></div>
+      <div class="campo"><label>🔒 Anotações internas (só vocês veem, não vão no PDF)</label><textarea id="f-anot" style="background:#fffbea">${esc(os.anotacoes || '')}</textarea></div>
       <label style="display:flex;gap:10px;align-items:center;margin-top:6px">
         <input type="checkbox" id="f-pago" style="width:auto" ${os.pago ? 'checked' : ''}> <b>Pagamento recebido</b>
       </label>
@@ -289,6 +290,7 @@ function telaOrdem(id) {
     location.hash = '#/cliente/novo?volta=rascunho';
   };
   $('#f-obs').oninput = e => { os.observacoes = e.target.value; marcar(); };
+  $('#f-anot').oninput = e => { os.anotacoes = e.target.value; marcar(); };
   $('#f-pago').onchange = e => {
     os.pago = e.target.checked;
     if (os.pago && !os.dataPagamento) { os.dataPagamento = hojeISO(); $('#f-dtpag').value = os.dataPagamento; }
