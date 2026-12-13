@@ -340,3 +340,8 @@ body.ocultar-valores .dinheiro { filter: blur(7px); user-select: none; -webkit-u
 body.ocultar-valores input[data-f=valorMetro], body.ocultar-valores input[data-f=valorUnit],
 body.ocultar-valores #e-limite, body.ocultar-valores #s-metro, body.ocultar-valores #s-unit { color: transparent; text-shadow: 0 0 9px rgba(0,0,0,.55); }
 body.ocultar-valores input:focus { color: inherit; text-shadow: none; }
+
+/* Aviso de nova versão do app Android */
+.aviso-app { display: flex; gap: 12px; align-items: center; justify-content: space-between; background: #e8f5e9;
+  border: 1px solid #a5d6a7; border-radius: 12px; padding: 12px 14px; margin-bottom: 12px; }
+.aviso-app .ajuda { margin: 2px 0 0; }

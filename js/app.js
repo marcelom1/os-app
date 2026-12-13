@@ -4,7 +4,7 @@ import { gerarPDF, nomeArquivo, compartilharOuBaixar, abrirPDF } from './pdf.js'
 import * as C from './consulta.js';
 import { combobox } from './combo.js';
 import { iniciarPrivacidade } from './privacidade.js';
-import { nativo, compartilharArquivo, textoBase64 } from './nativo.js';
+import { nativo, compartilharArquivo, textoBase64, procurarAtualizacao, instalarAtualizacao, infoApp, ajustarBarras } from './nativo.js';
 
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
@@ -169,11 +169,13 @@ function telaOrdens() {
       ${[['com', 'Com nota'], ['sem', 'Sem nota']].map(([k, t]) =>
         `<button class="chip ${filtroOrdens.nota === k ? 'ativo' : ''}" data-nf="${k}">${t}</button>`).join('')}
     </div>
+    ${avisoAtualizacao()}
     ${semDados() ? boasVindas() : ''}
     <div class="contagem" id="contagem"></div>
     <div id="lista"></div>
     ${fab('#/ordem/nova')}`;
   ligarBoasVindas();
+  ligarAtualizacao();
 
   const desenhar = () => {
     const b = semAcento(filtroOrdens.busca);
@@ -868,6 +870,36 @@ function telaResumo() {
 }
 
 // ================= AJUSTES =================
+// ---------- Atualização do app Android ----------
+let atualizacaoApp = null;
+async function verificarAppAndroid(forcar = false) {
+  try {
+    const r = await procurarAtualizacao(forcar);
+    if (r === undefined) return;
+    const mudou = JSON.stringify(r) !== JSON.stringify(atualizacaoApp);
+    atualizacaoApp = r;
+    if (mudou && !formAlterado && /^#\/(ordens|ajustes)?$/.test(location.hash || "#/")) rotear();
+  } catch { /* sem internet: tenta depois */ }
+}
+function avisoAtualizacao() {
+  if (!atualizacaoApp) return '';
+  return `<div class="aviso-app"><div><b>📲 Nova versão do app (${esc(atualizacaoApp.versao)})</b>
+    <div class="ajuda" id="atu-msg">Toque em Atualizar. O Android vai pedir para confirmar a instalação.</div></div>
+    <button class="btn peq" id="atu-btn" type="button">Atualizar</button></div>`;
+}
+function ligarAtualizacao() {
+  const bt = $('#atu-btn'); if (!bt) return;
+  bt.onclick = async () => {
+    const msg = t => { const m = $('#atu-msg'); if (m) m.textContent = t; };
+    bt.disabled = true;
+    try {
+      const r = await instalarAtualizacao(atualizacaoApp.url, p => msg(p < 100 ? `Baixando… ${p}%` : 'Baixado! Confirme na tela do Android.'));
+      if (r === 'permissao') msg('Ative "Permitir desta fonte" para o app Ordens na tela que abriu. Depois volte e toque em Atualizar de novo.');
+    } catch (e) { msg('Não consegui baixar (' + (e.message || e) + '). Tente de novo com internet.'); }
+    finally { bt.disabled = false; }
+  };
+}
+
 function telaAjustes() {
   titulo('Ajustes'); abaAtiva('ajustes');
   const emp = structuredClone(S.empresa());
@@ -942,7 +974,8 @@ function telaAjustes() {
       <b>iPhone (Safari):</b> botão Compartilhar → <i>Adicionar à Tela de Início</i>.<br>
       <b>Computador (Chrome/Edge):</b> ícone de instalar na barra de endereço.</p>
     </div>
-    <p class="ajuda" style="text-align:center">Versão do app: ${VERSAO_APP}</p>
+    ${avisoAtualizacao()}
+    <p class="ajuda" style="text-align:center">Versão do app: ${VERSAO_APP}<span id="versao-android"></span></p>
   </div>`;
 
   $('#e-logo').onchange = async e => {
@@ -981,6 +1014,8 @@ function telaAjustes() {
     emp.limiteMei = num($('#e-limite').value) || 81000;
     salvarEmpresa(emp); toast('Dados salvos ✔');
   };
+  ligarAtualizacao();
+  if (nativo()) infoApp().then(i => { const el = $('#versao-android'); if (el) el.textContent = ` · App Android ${i.versionName}`; }).catch(() => {});
   $('#sair').onclick = async () => { if (confirm('Sair da conta neste aparelho?')) await S.sair(); };
   $('#b-exportar').onclick = () => {
     const json = JSON.stringify({ versao: 1, geradoEm: new Date().toISOString(), dados: S.db.dados }, null, 2);
@@ -1132,11 +1167,11 @@ S.aoErro(e => {
 });
 
 // ================= INÍCIO =================
-const VERSAO_APP = '17';
+const VERSAO_APP = '18';
 if ('serviceWorker' in navigator) {
   // Procura versão nova ao abrir e sempre que o app volta para a tela
   navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(reg => {
-    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') reg.update().catch(() => {}); });
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { reg.update().catch(() => {}); verificarAppAndroid(); } });
   }).catch(e => console.warn('SW', e));
   // Quando a versão nova assume, recarrega a tela (se não houver formulário sendo preenchido)
   let recarregando = false;
@@ -1162,6 +1197,8 @@ if (!S.configurado()) {
   telaMensagem('<p class="ajuda">Falta configurar o Firebase em <code>js/firebase-config.js</code>.</p>');
 } else {
   S.iniciar();
+  ajustarBarras();
+  verificarAppAndroid();
   telaMensagem('<p class="ajuda">Carregando...</p>');
   S.aoLogin(u => {
     iniciado = false; semAcesso = false;

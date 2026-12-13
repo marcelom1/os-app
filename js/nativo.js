@@ -31,3 +31,31 @@ export function textoBase64(txt) {
   for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
   return btoa(s);
 }
+
+// ---------- Atualização do app Android (igual ao app Finanças) ----------
+// O APK novo é publicado no GitHub (Releases, tag "android-N"). N = número da versão do app instalado.
+export const infoApp = () => chamar('Atualizador', 'info');
+let verificadoEm = 0;
+export async function procurarAtualizacao(forcar = false) {
+  if (!nativo()) return null;
+  if (!forcar && Date.now() - verificadoEm < 30 * 60e3) return undefined;   // no máximo a cada 30 min
+  verificadoEm = Date.now();
+  const [info, r] = await Promise.all([infoApp(), fetch('https://api.github.com/repos/marcelom1/os-app/releases/latest', { cache: 'no-store' })]);
+  if (!r.ok) return null;
+  const j = await r.json();
+  const nova = Number((String(j.tag_name).match(/(\d+)\s*$/) || [0, 0])[1]);
+  const apk = (j.assets || []).find(a => a.name.endsWith('.apk'));
+  return apk && nova > Number(info.versionCode) ? { versao: '1.' + nova, url: apk.browser_download_url } : null;
+}
+export async function instalarAtualizacao(url, aoProgresso) {
+  const info = await infoApp();
+  if (!info.podeInstalar) { await chamar('Atualizador', 'abrirPermissao', {}); return 'permissao'; }
+  const ouvir = e => aoProgresso(e.pct);
+  window.addEventListener('atualizacaoProgresso', ouvir);
+  try { await chamar('Atualizador', 'instalar', { url }); } finally { window.removeEventListener('atualizacaoProgresso', ouvir); }
+  return 'ok';
+}
+// Ícones claros na barra de status (o topo do app é roxo)
+export function ajustarBarras() {
+  if (nativo()) chamar('SystemBars', 'setStyle', { style: 'DARK', bar: 'StatusBar' }).catch(() => {});
+}

@@ -61,8 +61,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          # Cada compilação vira uma versão nova (tag android-N). O app instalado compara N com a própria versão
+          # e oferece "Atualizar". Link fixo para a mais nova: releases/latest/download/Ordens.apk
           cp android/app/build/outputs/apk/release/app-release.apk Ordens.apk
-          if ! gh release view android >/dev/null 2>&1; then
-            gh release create android --title "App Android" --notes "Baixe o arquivo Ordens.apk abaixo e abra no celular para instalar ou atualizar."
-          fi
-          gh release upload android Ordens.apk --clobber
+          gh release create "android-${{ github.run_number }}" Ordens.apk --latest \
+            --title "App Android 1.${{ github.run_number }}" \
+            --notes "Para instalar: abra este link no celular e baixe o Ordens.apk. Depois de instalado, o próprio app avisa quando houver versão nova." 
