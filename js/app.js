@@ -786,6 +786,7 @@ function telaAjustes() {
       <b>iPhone (Safari):</b> botão Compartilhar → <i>Adicionar à Tela de Início</i>.<br>
       <b>Computador (Chrome/Edge):</b> ícone de instalar na barra de endereço.</p>
     </div>
+    <p class="ajuda" style="text-align:center">Versão do app: ${VERSAO_APP}</p>
   </div>`;
 
   $('#e-logo').onchange = async e => {
@@ -913,8 +914,20 @@ S.aoErro(e => {
 });
 
 // ================= INÍCIO =================
+const VERSAO_APP = '8';
 if ('serviceWorker' in navigator) {
-  navigator.serviceWorker.register('sw.js').catch(e => console.warn('SW', e));
+  // Procura versão nova ao abrir e sempre que o app volta para a tela
+  navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(reg => {
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') reg.update().catch(() => {}); });
+  }).catch(e => console.warn('SW', e));
+  // Quando a versão nova assume, recarrega a tela (se não houver formulário sendo preenchido)
+  let recarregando = false;
+  const recarregarSePuder = () => {
+    if (recarregando) return;
+    if (formAlterado) { toast('Há uma versão nova do app — ela entra na próxima vez que você abrir.', 4000); return; }
+    recarregando = true; location.reload();
+  };
+  if (navigator.serviceWorker.controller) navigator.serviceWorker.addEventListener('controllerchange', recarregarSePuder);
 }
 
 let iniciado = false;
