@@ -27,6 +27,7 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
+          cache: gradle
       - run: npm ci --legacy-peer-deps
       - run: npx cap sync android
 
@@ -47,7 +48,13 @@ jobs:
         env:
           ANDROID_KEYSTORE_PATH: ${{ steps.chave.outputs.caminho }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-        run: ./gradlew assembleRelease --no-daemon --stacktrace
+        run: |
+          # O repositório Maven às vezes responde "429 Too Many Requests": tenta de novo
+          for i in 1 2 3; do
+            ./gradlew assembleRelease --no-daemon && exit 0
+            echo "Tentativa $i falhou; esperando para tentar de novo..."; sleep 60
+          done
+          exit 1
 
       - name: Publicar em Releases
         if: steps.chave.outputs.caminho != ''
