@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Ordens de Serviço</title>
+  <meta name="theme-color" content="#7a3e65">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon-192.png">
+  <link rel="apple-touch-icon" href="icons/icon-192.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+  <header class="topbar">
+    <button id="btn-voltar" class="icon-btn" hidden aria-label="Voltar">‹</button>
+    <h1 id="titulo">Ordens de Serviço</h1>
+    <button id="btn-sync" class="sync-btn" aria-label="Sincronizar">
+      <span id="sync-dot" class="dot"></span><span id="sync-txt">Sincronizar</span>
+    </button>
+  </header>
+
+  <main id="app"></main>
+
+  <nav class="bottomnav">
+    <a href="#/ordens" data-tab="ordens"><span>📋</span>Ordens</a>
+    <a href="#/clientes" data-tab="clientes"><span>👤</span>Clientes</a>
+    <a href="#/resumo" data-tab="resumo"><span>📊</span>Resumo</a>
+    <a href="#/ajustes" data-tab="ajustes"><span>⚙️</span>Ajustes</a>
+  </nav>
+
+  <div id="toast" class="toast" hidden></div>
+
+  <script src="vendor/jspdf.umd.min.js"></script>
+  <script src="vendor/jspdf.plugin.autotable.min.js"></script>
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>
