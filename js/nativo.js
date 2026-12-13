@@ -55,6 +55,10 @@ export async function instalarAtualizacao(url, aoProgresso) {
   try { await chamar('Atualizador', 'instalar', { url }); } finally { window.removeEventListener('atualizacaoProgresso', ouvir); }
   return 'ok';
 }
+// Abre o Emissor Nacional numa tela do app. Versões antigas do app não têm essa tela.
+export async function abrirEmissor() {
+  await chamar('Emissor', 'abrir', { url: 'https://www.nfse.gov.br/EmissorNacional/' });
+}
 // Ícones claros na barra de status (o topo do app é roxo)
 export function ajustarBarras() {
   if (nativo()) chamar('SystemBars', 'setStyle', { style: 'DARK', bar: 'StatusBar' }).catch(() => {});

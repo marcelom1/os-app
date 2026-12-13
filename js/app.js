@@ -4,7 +4,7 @@ import { gerarPDF, nomeArquivo, compartilharOuBaixar, abrirPDF } from './pdf.js'
 import * as C from './consulta.js';
 import { combobox } from './combo.js';
 import { iniciarPrivacidade } from './privacidade.js';
-import { nativo, compartilharArquivo, textoBase64, procurarAtualizacao, instalarAtualizacao, infoApp, ajustarBarras } from './nativo.js';
+import { nativo, compartilharArquivo, textoBase64, procurarAtualizacao, instalarAtualizacao, infoApp, ajustarBarras, abrirEmissor } from './nativo.js';
 
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
@@ -949,6 +949,15 @@ function telaAjustes() {
       <button class="btn" id="e-salvar">Salvar dados</button>
     </div>
 
+    ${nativo() ? `<div class="secao">
+      <h2>🧾 Nota fiscal (em teste)</h2>
+      <p class="ajuda">Abre o Emissor Nacional aqui dentro do app. Entre com o gov.br e emita como sempre.
+      Para ensinar o preenchimento automático: em <b>cada etapa</b> da emissão, toque em <b>📋 Capturar</b> (no topo).
+      No fim, toque em <b>Enviar</b> e mande o arquivo para o Marcelo. (Segurar o Enviar apaga as capturas.)</p>
+      <button class="btn sec" id="abrir-emissor" type="button">Abrir Emissor Nacional</button>
+      <div class="ajuda" id="emissor-msg"></div>
+    </div>` : ''}
+
     <div class="secao">
       <h2>Conta</h2>
       <div style="display:flex;gap:12px;align-items:center;margin-bottom:12px">
@@ -1015,6 +1024,11 @@ function telaAjustes() {
     salvarEmpresa(emp); toast('Dados salvos ✔');
   };
   ligarAtualizacao();
+  const be = $('#abrir-emissor');
+  if (be) be.onclick = () => abrirEmissor().catch(() => {
+    $('#emissor-msg').innerHTML = '⚠️ Esta função precisa da versão nova do app. Toque em <b>Atualizar</b> no aviso verde (se não aparecer, feche e abra o app).';
+    verificarAppAndroid(true);
+  });
   if (nativo()) infoApp().then(i => { const el = $('#versao-android'); if (el) el.textContent = ` · App Android ${i.versionName}`; }).catch(() => {});
   $('#sair').onclick = async () => { if (confirm('Sair da conta neste aparelho?')) await S.sair(); };
   $('#b-exportar').onclick = () => {
@@ -1167,7 +1181,7 @@ S.aoErro(e => {
 });
 
 // ================= INÍCIO =================
-const VERSAO_APP = '18';
+const VERSAO_APP = '19';
 if ('serviceWorker' in navigator) {
   // Procura versão nova ao abrir e sempre que o app volta para a tela
   navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(reg => {

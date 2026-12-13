@@ -24,6 +24,13 @@
 
         </activity>
 
+        <!-- Emissor Nacional (NFS-e) dentro do app -->
+        <activity
+            android:name=".EmissorActivity"
+            android:theme="@style/AppTheme.NoActionBar"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|keyboard|uiMode"
+            android:exported="false" />
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"

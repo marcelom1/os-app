@@ -1,0 +1,264 @@
+package io.github.marcelom1.ordens;
+
+import android.app.AlertDialog;
+import android.app.DownloadManager;
+import android.content.Intent;
+import android.graphics.Color;
+import android.net.Uri;
+import android.os.Bundle;
+import android.os.Environment;
+import android.util.TypedValue;
+import android.view.Gravity;
+import android.view.View;
+import android.webkit.CookieManager;
+import android.webkit.URLUtil;
+import android.webkit.WebChromeClient;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+import android.widget.Button;
+import android.widget.LinearLayout;
+import android.widget.ProgressBar;
+import android.widget.TextView;
+import android.widget.Toast;
+import androidx.activity.OnBackPressedCallback;
+import androidx.appcompat.app.AppCompatActivity;
+import androidx.core.content.FileProvider;
+import androidx.core.graphics.Insets;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowInsetsCompat;
+import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import org.json.JSONArray;
+import org.json.JSONObject;
+import org.json.JSONTokener;
+
+/**
+ * Navegador do Emissor Nacional (NFS-e) dentro do app.
+ * Fase 1: a pessoa entra com o gov.br e usa o site normalmente; o botão "Capturar" registra a estrutura
+ * de cada tela (campos e rótulos, nunca senhas) para depois programarmos o preenchimento automático.
+ */
+public class EmissorActivity extends AppCompatActivity {
+
+    private WebView web;
+    private Button btEnviar;
+    private ProgressBar barra;
+    private TextView titulo;
+
+    private int dp(int v) {
+        return (int) TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v, getResources().getDisplayMetrics());
+    }
+
+    private Button botao(String texto) {
+        Button b = new Button(this);
+        b.setText(texto);
+        b.setAllCaps(false);
+        b.setTextColor(Color.WHITE);
+        b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        b.setBackgroundColor(Color.TRANSPARENT);
+        b.setPadding(dp(10), 0, dp(10), 0);
+        b.setMinWidth(0);
+        b.setMinimumWidth(0);
+        return b;
+    }
+
+    @Override
+    protected void onCreate(Bundle estado) {
+        super.onCreate(estado);
+        int roxo = Color.parseColor("#7A3E65");
+
+        LinearLayout raiz = new LinearLayout(this);
+        raiz.setOrientation(LinearLayout.VERTICAL);
+        raiz.setBackgroundColor(roxo);
+
+        LinearLayout topo = new LinearLayout(this);
+        topo.setOrientation(LinearLayout.HORIZONTAL);
+        topo.setGravity(Gravity.CENTER_VERTICAL);
+        topo.setMinimumHeight(dp(52));
+
+        Button voltar = botao("‹ App");
+        voltar.setOnClickListener(v -> finish());
+        titulo = new TextView(this);
+        titulo.setText("Emissor Nacional");
+        titulo.setTextColor(Color.WHITE);
+        titulo.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        titulo.setSingleLine(true);
+        titulo.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        Button capturar = botao("📋 Capturar");
+        capturar.setOnClickListener(v -> capturar());
+        btEnviar = botao("Enviar (0)");
+        btEnviar.setOnClickListener(v -> enviar());
+        btEnviar.setOnLongClickListener(v -> { limpar(); return true; });
+
+        topo.addView(voltar, new LinearLayout.LayoutParams(-2, -1));
+        topo.addView(titulo, new LinearLayout.LayoutParams(0, -2, 1f));
+        topo.addView(capturar, new LinearLayout.LayoutParams(-2, -1));
+        topo.addView(btEnviar, new LinearLayout.LayoutParams(-2, -1));
+
+        barra = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+        barra.setMax(100);
+
+        web = new WebView(this);
+        web.setBackgroundColor(Color.WHITE);
+
+        raiz.addView(topo, new LinearLayout.LayoutParams(-1, -2));
+        raiz.addView(barra, new LinearLayout.LayoutParams(-1, dp(3)));
+        raiz.addView(web, new LinearLayout.LayoutParams(-1, 0, 1f));
+        setContentView(raiz);
+
+        // Android 15+: o app desenha atrás das barras do sistema; deixa espaço para elas e para o teclado
+        ViewCompat.setOnApplyWindowInsetsListener(raiz, (v, ins) -> {
+            Insets s = ins.getInsets(WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.ime());
+            v.setPadding(s.left, s.top, s.right, s.bottom);
+            return WindowInsetsCompat.CONSUMED;
+        });
+
+        WebSettings ws = web.getSettings();
+        ws.setJavaScriptEnabled(true);
+        ws.setDomStorageEnabled(true);
+        ws.setLoadWithOverviewMode(true);
+        ws.setUseWideViewPort(true);
+        ws.setBuiltInZoomControls(true);
+        ws.setDisplayZoomControls(false);
+        CookieManager.getInstance().setAcceptCookie(true);
+        CookieManager.getInstance().setAcceptThirdPartyCookies(web, true);
+
+        web.setWebViewClient(new WebViewClient() {
+            @Override
+            public void onPageFinished(WebView view, String url) {
+                if (view.getTitle() != null && !view.getTitle().isEmpty()) titulo.setText(view.getTitle());
+                CookieManager.getInstance().flush();
+            }
+        });
+        web.setWebChromeClient(new WebChromeClient() {
+            @Override
+            public void onProgressChanged(WebView view, int p) {
+                barra.setProgress(p);
+                barra.setVisibility(p < 100 ? View.VISIBLE : View.INVISIBLE);
+            }
+        });
+        web.setDownloadListener((url, ua, disposicao, mime, tamanho) -> baixar(url, ua, disposicao, mime));
+
+        getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
+            @Override
+            public void handleOnBackPressed() {
+                if (web.canGoBack()) web.goBack();
+                else finish();
+            }
+        });
+
+        atualizarContagem();
+        String url = getIntent().getStringExtra("url");
+        web.loadUrl(url != null ? url : "https://www.nfse.gov.br/EmissorNacional/");
+    }
+
+    @Override
+    protected void onPause() {
+        super.onPause();
+        CookieManager.getInstance().flush();   // mantém o login do gov.br entre as aberturas
+    }
+
+    // ---------- Captura da estrutura das telas ----------
+    private File arquivoCapturas() {
+        File d = new File(getCacheDir(), "emissor");
+        d.mkdirs();
+        return new File(d, "capturas-emissor.json");
+    }
+
+    private JSONArray lerCapturas() {
+        try {
+            File f = arquivoCapturas();
+            if (!f.exists()) return new JSONArray();
+            return new JSONArray(new String(Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8));
+        } catch (Exception e) {
+            return new JSONArray();
+        }
+    }
+
+    private void atualizarContagem() {
+        btEnviar.setText("Enviar (" + lerCapturas().length() + ")");
+    }
+
+    private String lerAsset(String nome) throws Exception {
+        try (InputStream in = getAssets().open(nome)) {
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            byte[] buf = new byte[8192];
+            int n;
+            while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+            return out.toString("UTF-8");
+        }
+    }
+
+    private void capturar() {
+        String js;
+        try {
+            js = lerAsset("emissor-captura.js");
+        } catch (Exception e) {
+            Toast.makeText(this, "Erro: " + e.getMessage(), Toast.LENGTH_LONG).show();
+            return;
+        }
+        web.evaluateJavascript(js, valor -> {
+            try {
+                Object v = new JSONTokener(valor).nextValue();     // vem como texto JSON entre aspas
+                JSONObject tela = new JSONObject(v.toString());
+                JSONArray todas = lerCapturas();
+                todas.put(tela);
+                try (FileOutputStream out = new FileOutputStream(arquivoCapturas())) {
+                    out.write(todas.toString().getBytes(StandardCharsets.UTF_8));
+                }
+                atualizarContagem();
+                Toast.makeText(this, "Tela " + todas.length() + " capturada ✔", Toast.LENGTH_SHORT).show();
+            } catch (Exception e) {
+                Toast.makeText(this, "Não consegui capturar: " + e.getMessage(), Toast.LENGTH_LONG).show();
+            }
+        });
+    }
+
+    private void enviar() {
+        if (lerCapturas().length() == 0) {
+            Toast.makeText(this, "Nenhuma tela capturada ainda. Toque em 📋 Capturar em cada etapa.", Toast.LENGTH_LONG).show();
+            return;
+        }
+        Uri uri = FileProvider.getUriForFile(this, getPackageName() + ".fileprovider", arquivoCapturas());
+        Intent i = new Intent(Intent.ACTION_SEND);
+        i.setType("application/json");
+        i.putExtra(Intent.EXTRA_STREAM, uri);
+        i.putExtra(Intent.EXTRA_SUBJECT, "Capturas do Emissor Nacional");
+        i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        startActivity(Intent.createChooser(i, "Enviar capturas"));
+    }
+
+    private void limpar() {
+        new AlertDialog.Builder(this)
+            .setMessage("Apagar as " + lerCapturas().length() + " telas capturadas?")
+            .setPositiveButton("Apagar", (d, w) -> { arquivoCapturas().delete(); atualizarContagem(); })
+            .setNegativeButton("Cancelar", null)
+            .show();
+    }
+
+    // ---------- Downloads (ex.: PDF da nota) ----------
+    private void baixar(String url, String ua, String disposicao, String mime) {
+        if (url.startsWith("blob:") || url.startsWith("data:")) {
+            Toast.makeText(this, "Este download ainda não funciona aqui dentro. Baixe pelo navegador.", Toast.LENGTH_LONG).show();
+            return;
+        }
+        try {
+            String nome = URLUtil.guessFileName(url, disposicao, mime);
+            DownloadManager.Request r = new DownloadManager.Request(Uri.parse(url));
+            r.addRequestHeader("Cookie", CookieManager.getInstance().getCookie(url));
+            r.addRequestHeader("User-Agent", ua);
+            r.setMimeType(mime);
+            r.setTitle(nome);
+            r.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
+            r.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, nome);
+            ((DownloadManager) getSystemService(DOWNLOAD_SERVICE)).enqueue(r);
+            Toast.makeText(this, "Baixando " + nome + "…", Toast.LENGTH_SHORT).show();
+        } catch (Exception e) {
+            Toast.makeText(this, "Não consegui baixar: " + e.getMessage(), Toast.LENGTH_LONG).show();
+        }
+    }
+}
