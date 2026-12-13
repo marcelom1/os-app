@@ -1,10 +1,10 @@
 // Guarda os arquivos do app para funcionar sem internet.
 // Ao publicar uma versão nova, aumente o número abaixo.
-const VERSAO = 'os-v1';
+const VERSAO = 'os-v2';
 const ARQUIVOS = [
   './', 'index.html', 'css/app.css', 'manifest.webmanifest',
-  'js/app.js', 'js/store.js', 'js/sync.js', 'js/calc.js', 'js/pdf.js',
-  'vendor/jspdf.umd.min.js', 'vendor/jspdf.plugin.autotable.min.js',
+  'js/app.js', 'js/store.js', 'js/firebase-config.js', 'js/calc.js', 'js/pdf.js',
+  'vendor/firebase.js', 'vendor/jspdf.umd.min.js', 'vendor/jspdf.plugin.autotable.min.js',
   'icons/icon-192.png', 'icons/icon-512.png',
 ];
 

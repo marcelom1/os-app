@@ -1,65 +1,120 @@
-// Armazenamento local (no aparelho). Cada registro vira um arquivo JSON
-// no repositório de dados: <colecao>/<id>.json
-const KEY = 'os-db-v1';
+// Dados no Firebase (Firestore), com login Google e funcionamento offline.
+// As telas leem de uma cópia em memória (db.dados), mantida em dia pelo Firestore em tempo real.
+import * as fb from '../vendor/firebase.js';
+import { firebaseConfig } from './firebase-config.js';
+
 export const COLECOES = ['clientes', 'servicos', 'ordens', 'config'];
 
-function vazio() {
-  return { dados: { clientes: {}, servicos: {}, ordens: {}, config: {} }, sha: {}, sujo: {} };
-}
+export const db = { dados: { clientes: {}, servicos: {}, ordens: {}, config: {} } };
+const estado = { carregado: {}, servidor: {}, pendente: {} };
 
-function carregar() {
-  try {
-    const d = JSON.parse(localStorage.getItem(KEY));
-    if (d && d.dados) {
-      for (const c of COLECOES) d.dados[c] ||= {};
-      d.sha ||= {}; d.sujo ||= {};
-      return d;
-    }
-  } catch { /* ignora */ }
-  return vazio();
-}
-
-export const db = carregar();
+let app, auth, fs;
+let cancelar = [];
 
 const ouvintes = new Set();
 export function aoMudar(fn) { ouvintes.add(fn); return () => ouvintes.delete(fn); }
-export function notificar() { for (const fn of ouvintes) fn(); }
+export function notificar(dadosMudaram = true) { for (const fn of ouvintes) fn(dadosMudaram); }
 
-export function salvarLocal() {
+let aoErroFn = e => console.error(e);
+export function aoErro(fn) { aoErroFn = fn; }
+
+// ---------- Firebase / login ----------
+export function configurado() {
+  return !!(firebaseConfig && firebaseConfig.apiKey && !/^COLE/.test(firebaseConfig.apiKey));
+}
+export function iniciar() {
+  app = fb.initializeApp(firebaseConfig);
+  auth = fb.getAuth(app);
+  fs = fb.initializeFirestore(app, {
+    localCache: fb.persistentLocalCache({ tabManager: fb.persistentMultipleTabManager() }),
+  });
+  fb.getRedirectResult(auth).catch(e => aoErroFn(e));
+}
+export function aoLogin(cb) { return fb.onAuthStateChanged(auth, cb); }
+export function usuario() { return auth?.currentUser || null; }
+export async function entrar() {
+  const p = new fb.GoogleAuthProvider();
+  p.setCustomParameters({ prompt: 'select_account' });
   try {
-    localStorage.setItem(KEY, JSON.stringify(db));
+    await fb.signInWithPopup(auth, p);
   } catch (e) {
-    alert('Não foi possível salvar no aparelho (memória cheia?). ' + e.message);
+    if (['auth/popup-blocked', 'auth/operation-not-supported-in-this-environment', 'auth/cancelled-popup-request'].includes(e.code)) {
+      await fb.signInWithRedirect(auth, p);
+    } else if (e.code !== 'auth/popup-closed-by-user') {
+      throw e;
+    }
   }
 }
-
-export function caminho(col, id) { return `${col}/${id}.json`; }
-
-export function listar(col) {
-  return Object.values(db.dados[col]).filter(r => !r.excluido);
+export async function sair() {
+  pararDeEscutar();
+  await fb.signOut(auth);
 }
-export function obter(col, id) {
-  const r = db.dados[col][id];
-  return r && !r.excluido ? r : null;
+
+// ---------- Leitura em tempo real ----------
+export function escutar() {
+  pararDeEscutar();
+  for (const col of COLECOES) {
+    cancelar.push(fb.onSnapshot(fb.collection(fs, col), { includeMetadataChanges: true }, snap => {
+      const mudou = snap.docChanges().length > 0 || !estado.carregado[col];
+      const m = {};
+      snap.forEach(d => { m[d.id] = { ...d.data(), id: d.id }; });
+      db.dados[col] = m;
+      estado.carregado[col] = true;
+      estado.pendente[col] = snap.metadata.hasPendingWrites;
+      if (!snap.metadata.fromCache) estado.servidor[col] = true;
+      notificar(mudou);
+    }, err => aoErroFn(err)));
+  }
 }
+function pararDeEscutar() {
+  cancelar.forEach(fn => fn());
+  cancelar = [];
+  for (const c of COLECOES) db.dados[c] = {};
+  estado.carregado = {}; estado.servidor = {}; estado.pendente = {};
+}
+export function carregou() { return COLECOES.every(c => estado.carregado[c]); }
+export function veioDoServidor(col) { return !!estado.servidor[col]; }
+export function pendentes() { return COLECOES.filter(c => estado.pendente[c]).length; }
+
+// ---------- Consulta ----------
+export function listar(col) { return Object.values(db.dados[col]); }
+export function obter(col, id) { return db.dados[col][id] || null; }
+
+// ---------- Gravação (funciona offline: o Firestore envia quando a internet voltar) ----------
+function limpo(rec) { return JSON.parse(JSON.stringify(rec)); }
+function quem() { const u = usuario(); return u ? (u.displayName || u.email) : ''; }
+
 export function gravar(col, rec) {
   rec.atualizadoEm = new Date().toISOString();
-  db.dados[col][rec.id] = rec;
-  db.sujo[caminho(col, rec.id)] = true;
-  salvarLocal();
+  rec.atualizadoPor = quem();
+  if (!rec.criadoEm) { rec.criadoEm = rec.atualizadoEm; rec.criadoPor = rec.atualizadoPor; }
+  const dados = limpo(rec);
+  db.dados[col][rec.id] = dados;
   notificar();
+  fb.setDoc(fb.doc(fs, col, rec.id), dados).catch(e => aoErroFn(e));
 }
 export function excluir(col, id) {
-  const r = db.dados[col][id];
-  if (!r) return;
-  r.excluido = true;
-  gravar(col, r);
+  delete db.dados[col][id];
+  notificar();
+  fb.deleteDoc(fb.doc(fs, col, id)).catch(e => aoErroFn(e));
 }
 export function novoId() {
   return Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 }
-export function pendentes() { return Object.keys(db.sujo).length; }
 
+// Importa um backup (adiciona/atualiza; não apaga o que já existe).
+export async function importar(dados) {
+  const itens = [];
+  for (const c of COLECOES) for (const r of Object.values(dados[c] || {})) if (r && r.id && !r.excluido) itens.push([c, r]);
+  for (let i = 0; i < itens.length; i += 400) {
+    const lote = fb.writeBatch(fs);
+    for (const [c, r] of itens.slice(i, i + 400)) lote.set(fb.doc(fs, c, String(r.id)), limpo(r));
+    await lote.commit();
+  }
+  return itens.length;
+}
+
+// ---------- Auxiliares ----------
 export function empresa() {
   return db.dados.config.empresa || {
     id: 'empresa',
@@ -69,24 +124,9 @@ export function empresa() {
     limiteMei: 81000,
   };
 }
-
 export function proximoCodigo(col) {
   return Object.values(db.dados[col]).reduce((m, r) => Math.max(m, Number(r.codigo) || 0), 0) + 1;
 }
 export function proximoNumeroOS() {
   return Object.values(db.dados.ordens).reduce((m, r) => Math.max(m, Number(r.numero) || 0), 0) + 1;
-}
-
-// Substitui todos os dados (usado ao restaurar um backup).
-export function substituirTudo(dados) {
-  const novo = vazio();
-  for (const c of COLECOES) {
-    for (const r of Object.values(dados[c] || {})) {
-      novo.dados[c][r.id] = r;
-      novo.sujo[caminho(c, r.id)] = true;
-    }
-  }
-  Object.assign(db, novo);
-  salvarLocal();
-  notificar();
 }

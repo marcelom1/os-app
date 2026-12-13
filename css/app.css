@@ -159,3 +159,14 @@ textarea { min-height: 80px; resize: vertical; }
 .sugestoes div { padding: 9px 12px; cursor: pointer; border-bottom: 1px solid var(--borda); }
 .sugestoes div:last-child { border-bottom: 0; }
 .sugestoes div:hover { background: var(--cor-clara); }
+
+/* Login */
+body.sem-login .bottomnav, body.sem-login #btn-sync, body.sem-login .fab { display: none; }
+body.sem-login { padding-left: 0; }
+@media (min-width: 900px) { body.sem-login .topbar { margin-left: 0; padding-left: 14px; } }
+.login { max-width: 360px; margin: 10vh auto 0; text-align: center; display: flex; flex-direction: column; align-items: center; gap: 14px; }
+.login img { border-radius: 20px; }
+.login h1 { margin: 0; font-size: 22px; color: var(--cor); }
+.btn.google { background: #fff; color: #3c4043; border: 1px solid #dadce0; display: flex; align-items: center; gap: 10px; padding: 12px 22px; font-weight: 500; }
+.btn.google:hover { background: #f8f9fa; }
+.erro-login { color: var(--erro); font-size: 14px; }

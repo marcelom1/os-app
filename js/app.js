@@ -1,5 +1,4 @@
 import * as S from './store.js';
-import { sincronizar, sincronizando, configurado, cfgGitHub, salvarCfgGitHub, testarConexao } from './sync.js';
 import { calcItem, totaisOS, moeda, decimal, valorCampo, dataBR, hojeISO, numeroOS, nomeCliente, num } from './calc.js';
 import { gerarPDF, nomeArquivo, compartilharOuBaixar, abrirPDF } from './pdf.js';
 
@@ -49,6 +48,7 @@ const rotas = [
   [/^#\/ajustes$/, telaAjustes],
 ];
 function rotear() {
+  if (!iniciado) return;
   if (formAlterado && location.hash !== hashAtual) {
     if (!confirm('Há alterações não salvas. Sair mesmo assim?')) {
       history.replaceState(null, '', hashAtual);
@@ -66,9 +66,11 @@ function rotear() {
 window.addEventListener('hashchange', rotear);
 
 // Re-renderiza listas quando chegam dados da sincronização (não mexe em formulários abertos)
-S.aoMudar(() => {
+S.aoMudar(dadosMudaram => {
   atualizarIndicador();
-  if (!formAlterado && /^#\/(ordens|clientes|servicos|resumo)$/.test(location.hash)) rotearSemConfirmar();
+  if (!iniciado || semAcesso || !dadosMudaram || formAlterado) return;
+  if (document.activeElement?.id === 'busca') return; // não atrapalha quem está digitando na busca
+  if (/^#\/(ordens|clientes|servicos|resumo|ajustes)$/.test(location.hash)) rotearSemConfirmar();
 });
 function rotearSemConfirmar() {
   for (const [re, fn] of rotas) {
@@ -88,8 +90,10 @@ function telaOrdens() {
       ${[['todas', 'Todas'], ['receber', 'A receber'], ['pagas', 'Pagas']].map(([k, t]) =>
         `<button class="chip ${filtroOrdens.status === k ? 'ativo' : ''}" data-st="${k}">${t}</button>`).join('')}
     </div>
+    ${semDados() ? boasVindas() : ''}
     <div class="lista" id="lista"></div>
     ${fab('#/ordem/nova')}`;
+  ligarBoasVindas();
   const desenhar = () => {
     const b = semAcento(filtroOrdens.busca);
     const ordens = S.listar('ordens')
@@ -146,7 +150,7 @@ function telaOrdem(id) {
     nova = true;
     const orig = S.obter('ordens', id.slice(9));
     os = { ...structuredClone(orig || {}), id: S.novoId(), numero: S.proximoNumeroOS(), data: hojeISO(), pago: false, dataPagamento: '' };
-    delete os.atualizadoEm; delete os.importada;
+    delete os.atualizadoEm; delete os.importada; delete os.criadoEm; delete os.criadoPor; delete os.atualizadoPor;
   } else if (id === 'nova' || id === 'rascunho') {
     nova = true;
     os = { id: S.novoId(), numero: S.proximoNumeroOS(), data: hojeISO(), clienteId: '', itens: [itemVazio()], observacoes: '', pago: false, dataPagamento: '' };
@@ -301,7 +305,7 @@ function telaOrdem(id) {
     S.gravar('ordens', limpo);
     formAlterado = false;
     if (nova) { hashAtual = `#/ordem/${os.id}`; history.replaceState(null, '', hashAtual); titulo(`OS ${numeroOS(os.numero)}`, '#/ordens'); }
-    agendarSync();
+   
     return true;
   }
   $('#salvar').onclick = () => { if (validarESalvar()) { toast('OS salva ✔'); location.hash = '#/ordens'; } };
@@ -320,7 +324,7 @@ function telaOrdem(id) {
     $('#duplicar').onclick = () => { location.hash = `#/ordem/duplicar:${os.id}`; };
     $('#excluir').onclick = () => {
       if (!confirm(`Excluir a OS ${numeroOS(os.numero)}?`)) return;
-      S.excluir('ordens', os.id); formAlterado = false; agendarSync();
+      S.excluir('ordens', os.id); formAlterado = false;
       toast('OS excluída'); location.hash = '#/ordens';
     };
   }
@@ -402,7 +406,7 @@ function telaCliente(param) {
     for (const i of $$('input[data-f]', app)) c[i.dataset.f] = i.value.trim();
     c.codigo = num($('#c-codigo').value) || S.proximoCodigo('clientes');
     if (!c.razaoSocial) { toast('Informe o nome do cliente.'); return; }
-    S.gravar('clientes', c); formAlterado = false; agendarSync();
+    S.gravar('clientes', c); formAlterado = false;
     if (voltaHash) {
       const r = JSON.parse(sessionStorage.getItem('os-rascunho') || 'null');
       if (r) { r.clienteId = c.id; sessionStorage.setItem('os-rascunho', JSON.stringify(r)); }
@@ -413,7 +417,7 @@ function telaCliente(param) {
   if (!novo) $('#excluir').onclick = () => {
     if (ordens.length && !confirm(`Este cliente tem ${ordens.length} OS. Excluir mesmo assim? (as OS continuam existindo)`)) return;
     if (!ordens.length && !confirm('Excluir este cliente?')) return;
-    S.excluir('clientes', c.id); formAlterado = false; agendarSync();
+    S.excluir('clientes', c.id); formAlterado = false;
     location.hash = '#/clientes';
   };
 }
@@ -460,12 +464,12 @@ function telaServico(id) {
     s.valorUnit = $('#s-unit').value.trim() === '' ? '' : num($('#s-unit').value);
     s.porHora = $('#s-hora').checked;
     if (!s.descricao) { toast('Informe a descrição.'); return; }
-    S.gravar('servicos', s); formAlterado = false; agendarSync();
+    S.gravar('servicos', s); formAlterado = false;
     location.hash = '#/servicos';
   };
   if (!novo) $('#excluir').onclick = () => {
     if (!confirm('Excluir este serviço? (as OS antigas não mudam)')) return;
-    S.excluir('servicos', s.id); formAlterado = false; agendarSync(); location.hash = '#/servicos';
+    S.excluir('servicos', s.id); formAlterado = false; location.hash = '#/servicos';
   };
 }
 
@@ -513,7 +517,7 @@ function telaResumo() {
 function telaAjustes() {
   titulo('Ajustes'); abaAtiva('ajustes');
   const emp = structuredClone(S.empresa());
-  const gh = cfgGitHub() || { owner: '', repo: 'os-dados', token: '' };
+  const u = S.usuario();
   app.innerHTML = `
   <div class="form">
     <a class="card" href="#/servicos"><div class="linha"><b>Serviços e preços</b><span>›</span></div>
@@ -533,25 +537,21 @@ function telaAjustes() {
     </div>
 
     <div class="secao">
-      <h2>Sincronização com o GitHub</h2>
-      <p class="ajuda">As OS ficam salvas no aparelho e são copiadas para um repositório <b>privado</b> do GitHub — assim aparecem no celular e no computador.
-      Para conectar, crie um <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">token (fine-grained)</a>:
-      em <i>Repository access</i> escolha <i>Only select repositories</i> → o repositório de dados; em <i>Permissions → Repository permissions</i> deixe <i>Contents</i> como <b>Read and write</b>.</p>
-      <div class="grade r">
-        <div class="campo"><label>Usuário do GitHub</label><input id="g-owner" autocapitalize="off" autocomplete="off" value="${esc(gh.owner)}"></div>
-        <div class="campo"><label>Repositório de dados</label><input id="g-repo" autocapitalize="off" autocomplete="off" value="${esc(gh.repo)}"></div>
+      <h2>Conta</h2>
+      <div style="display:flex;gap:12px;align-items:center;margin-bottom:12px">
+        ${u?.photoURL ? `<img src="${esc(u.photoURL)}" alt="" referrerpolicy="no-referrer" style="width:40px;height:40px;border-radius:50%">` : ''}
+        <div><b>${esc(u?.displayName || '')}</b><div class="sub" style="margin:0">${esc(u?.email || '')}</div></div>
       </div>
-      <div class="campo" style="margin-top:10px"><label>Token</label><input id="g-token" type="password" autocomplete="off" placeholder="github_pat_..." value="${esc(gh.token)}"></div>
-      <div class="acoes"><button class="btn" id="g-salvar">Conectar e sincronizar</button></div>
-      <p class="ajuda" id="g-status">${configurado() ? `Conectado a ${esc(gh.owner)}/${esc(gh.repo)}. ${S.pendentes() ? S.pendentes() + ' alteração(ões) aguardando envio.' : 'Tudo sincronizado.'}` : 'Ainda não conectado.'}</p>
+      <button class="btn sec" id="sair">Sair da conta</button>
     </div>
 
     <div class="secao">
       <h2>Backup</h2>
-      <p class="ajuda">Uma cópia extra de tudo num arquivo, para guardar onde quiser.</p>
+      <p class="ajuda">Os dados ficam guardados no Firebase (Google). Se quiser uma cópia extra num arquivo, baixe aqui.
+      "Importar" adiciona ou atualiza os registros do arquivo, sem apagar os outros.</p>
       <div class="acoes">
         <button class="btn sec" id="b-exportar">Baixar backup</button>
-        <label class="btn sec" style="cursor:pointer">Restaurar backup<input type="file" id="b-importar" accept="application/json,.json" hidden></label>
+        <label class="btn sec" style="cursor:pointer">Importar backup<input type="file" id="b-importar" accept="application/json,.json" hidden></label>
       </div>
     </div>
 
@@ -576,40 +576,28 @@ function telaAjustes() {
     emp.limiteMei = num($('#e-limite').value) || 81000;
     salvarEmpresa(emp); toast('Dados salvos ✔');
   };
-
-  $('#g-salvar').onclick = async () => {
-    const cfg = { owner: $('#g-owner').value.trim(), repo: $('#g-repo').value.trim(), token: $('#g-token').value.trim() };
-    if (!cfg.owner || !cfg.repo || !cfg.token) { toast('Preencha usuário, repositório e token.'); return; }
-    salvarCfgGitHub(cfg);
-    const st = $('#g-status');
-    st.textContent = 'Testando conexão...';
-    try {
-      await testarConexao();
-      st.textContent = 'Conectado! Sincronizando...';
-      await sincronizar();
-      st.textContent = `Conectado a ${cfg.owner}/${cfg.repo}. Tudo sincronizado.`;
-      toast('Sincronizado ✔');
-    } catch (e) { st.textContent = e.message; toast(e.message, 5000); }
-    atualizarIndicador();
-  };
-
+  $('#sair').onclick = async () => { if (confirm('Sair da conta neste aparelho?')) await S.sair(); };
   $('#b-exportar').onclick = () => {
     const blob = new Blob([JSON.stringify({ versao: 1, geradoEm: new Date().toISOString(), dados: S.db.dados }, null, 2)], { type: 'application/json' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob); a.download = `backup-os-${hojeISO()}.json`; a.click();
   };
-  $('#b-importar').onchange = async e => {
-    const f = e.target.files[0]; if (!f) return;
-    try {
-      const j = JSON.parse(await f.text());
-      if (!j.dados) throw new Error('arquivo inválido');
-      if (!confirm('Restaurar este backup? Os dados deste aparelho serão substituídos pelos do arquivo.')) return;
-      S.substituirTudo(j.dados); agendarSync(); toast('Backup restaurado');
-    } catch (err) { toast('Não foi possível restaurar: ' + err.message, 5000); }
-  };
+  $('#b-importar').onchange = e => importarArquivo(e.target.files[0]);
 }
 
-function salvarEmpresa(emp) { emp.id = 'empresa'; S.gravar('config', emp); agendarSync(); }
+async function importarArquivo(f) {
+  if (!f) return;
+  try {
+    const j = JSON.parse(await f.text());
+    if (!j.dados) throw new Error('arquivo inválido');
+    if (!confirm('Importar os dados deste arquivo?')) return;
+    toast('Importando...', 10000);
+    const n = await S.importar(j.dados);
+    toast(`${n} registros importados ✔`);
+  } catch (err) { toast('Não foi possível importar: ' + err.message, 5000); }
+}
+
+function salvarEmpresa(emp) { emp.id = 'empresa'; S.gravar('config', emp); }
 
 function reduzirImagem(file, max) {
   return new Promise((ok, erro) => {
@@ -627,54 +615,103 @@ function reduzirImagem(file, max) {
   });
 }
 
-// ================= SINCRONIZAÇÃO (indicador e automático) =================
-let ultimoErro = '';
+// ================= INDICADOR (online / enviando) =================
 function atualizarIndicador() {
   const dot = $('#sync-dot'), txt = $('#sync-txt');
   dot.className = 'dot';
-  if (!configurado()) { txt.textContent = 'Não conectado'; return; }
-  if (sincronizando()) { dot.classList.add('girando'); txt.textContent = 'Sincronizando'; return; }
-  if (ultimoErro) { dot.classList.add('erro'); txt.textContent = navigator.onLine ? 'Erro' : 'Offline'; return; }
-  const p = S.pendentes();
-  if (p) { dot.classList.add('pendente'); txt.textContent = `${p} pendente${p > 1 ? 's' : ''}`; return; }
-  dot.classList.add('ok'); txt.textContent = 'Sincronizado';
+  if (!navigator.onLine) { dot.classList.add('pendente'); txt.textContent = 'Offline'; return; }
+  if (S.pendentes()) { dot.classList.add('girando'); txt.textContent = 'Salvando'; return; }
+  dot.classList.add('ok'); txt.textContent = 'Salvo';
 }
-async function sync(manual = false) {
-  if (!configurado()) { if (manual) location.hash = '#/ajustes'; atualizarIndicador(); return; }
-  if (!navigator.onLine) { ultimoErro = 'offline'; atualizarIndicador(); if (manual) toast('Sem internet. As alterações ficam guardadas e vão depois.'); return; }
-  const p = sincronizar();
-  atualizarIndicador();
-  try { await p; ultimoErro = ''; if (manual) toast('Sincronizado ✔'); }
-  catch (e) { ultimoErro = e.message; if (manual) toast(e.message, 5000); console.warn(e); }
-  atualizarIndicador();
-}
-let timerSync;
-function agendarSync() { clearTimeout(timerSync); timerSync = setTimeout(() => sync(), 1500); }
+$('#btn-sync').onclick = () => toast(navigator.onLine
+  ? (S.pendentes() ? 'Enviando alterações...' : 'Tudo salvo na nuvem ✔')
+  : 'Sem internet. As alterações ficam guardadas no aparelho e vão quando a conexão voltar.', 4000);
+window.addEventListener('online', atualizarIndicador);
+window.addEventListener('offline', atualizarIndicador);
 
-$('#btn-sync').onclick = () => {
-  if (ultimoErro && ultimoErro !== 'offline' && !sincronizando()) toast(ultimoErro, 4000);
-  sync(true);
-};
-window.addEventListener('online', () => sync());
-window.addEventListener('offline', () => { ultimoErro = 'offline'; atualizarIndicador(); });
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') sync(); });
-setInterval(() => { if (document.visibilityState === 'visible') sync(); }, 3 * 60 * 1000);
+// ================= PRIMEIRO ACESSO =================
+function semDados() {
+  return S.veioDoServidor('servicos') && !S.listar('servicos').length && !S.listar('clientes').length && !S.listar('ordens').length;
+}
+function boasVindas() {
+  return `<div class="secao" style="margin-bottom:14px">
+    <h2>Bem-vinda! 👋</h2>
+    <p class="ajuda">Ainda não há dados. Se você tem o arquivo de backup (com os clientes e serviços da planilha), importe-o.
+    Ou comece do zero com o catálogo de serviços padrão.</p>
+    <div class="acoes">
+      <label class="btn" style="cursor:pointer">Importar backup<input type="file" id="bv-importar" accept="application/json,.json" hidden></label>
+      <button class="btn sec" id="bv-zero">Começar do zero</button>
+    </div></div>`;
+}
+function ligarBoasVindas() {
+  const imp = $('#bv-importar'); if (!imp) return;
+  imp.onchange = e => importarArquivo(e.target.files[0]);
+  $('#bv-zero').onclick = () => {
+    [[1, 'Modelagem'], [2, 'Plotagem', 3.5], [3, 'Corte/Pilotagem'], [4, 'Ajuste/repilotagem'],
+     [5, 'Serv. modelagem externo', '', 30, true], [6, 'Ajuste modelagem'], [7, 'Conversão sistema', '', 12],
+     [8, 'Des./Mod. mensal', '', 4000], [9, 'Encaixe', '', 15]]
+      .forEach(([codigo, descricao, valorMetro = '', valorUnit = '', porHora = false]) =>
+        S.gravar('servicos', { id: 'srv' + codigo, codigo, descricao, valorMetro, valorUnit, porHora }));
+    toast('Catálogo de serviços criado ✔');
+  };
+}
+
+// ================= LOGIN =================
+function telaMensagem(html) {
+  document.body.classList.add('sem-login');
+  app.innerHTML = `<div class="login"><img src="icons/icon-192.png" alt="" width="88" height="88"><h1>Ordens de Serviço</h1>${html}</div>`;
+}
+function telaLogin(erro = '') {
+  titulo('Ordens de Serviço');
+  telaMensagem(`
+    <p class="ajuda">Entre com a sua conta Google para ver e criar as ordens de serviço.</p>
+    <button class="btn google" id="entrar"><svg width="18" height="18" viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.5 0 6.6 1.2 9.1 3.6l6.8-6.8C35.8 2.4 30.3 0 24 0 14.6 0 6.6 5.4 2.6 13.3l7.9 6.1C12.4 13.7 17.7 9.5 24 9.5z"/><path fill="#4285F4" d="M46.1 24.5c0-1.6-.1-3.1-.4-4.5H24v9h12.4c-.5 2.9-2.2 5.3-4.6 6.9l7.4 5.7c4.3-4 6.9-9.9 6.9-17.1z"/><path fill="#FBBC05" d="M10.5 28.6c-.5-1.4-.8-3-.8-4.6s.3-3.2.8-4.6l-7.9-6.1C.9 16.6 0 20.2 0 24s.9 7.4 2.6 10.7l7.9-6.1z"/><path fill="#34A853" d="M24 48c6.5 0 11.9-2.1 15.9-5.8l-7.4-5.7c-2.1 1.4-4.8 2.3-8.5 2.3-6.3 0-11.6-4.2-13.5-10l-7.9 6.1C6.6 42.6 14.6 48 24 48z"/></svg> Entrar com Google</button>
+    ${erro ? `<p class="erro-login">${esc(erro)}</p>` : ''}`);
+  $('#entrar').onclick = async () => {
+    try { await S.entrar(); }
+    catch (e) { console.error(e); telaLogin('Não foi possível entrar: ' + (e.code || e.message)); }
+  };
+}
+function telaSemAcesso(u) {
+  titulo('Ordens de Serviço');
+  telaMensagem(`
+    <p class="ajuda">A conta <b>${esc(u?.email || '')}</b> não tem acesso a estes dados.<br>Entre com uma conta autorizada.</p>
+    <button class="btn sec" id="trocar">Entrar com outra conta</button>`);
+  $('#trocar').onclick = async () => { await S.sair(); };
+}
+
+let semAcesso = false;
+S.aoErro(e => {
+  console.error(e);
+  if (e?.code === 'permission-denied') { semAcesso = true; telaSemAcesso(S.usuario()); return; }
+  toast('Erro: ' + (e?.message || e), 5000);
+});
 
 // ================= INÍCIO =================
 if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('sw.js').catch(e => console.warn('SW', e));
 }
-if (!S.listar('servicos').length && !configurado()) {
-  // Catálogo inicial (o mesmo da planilha), só no primeiro uso sem GitHub
-  [[1, 'Modelagem'], [2, 'Plotagem', 3.5], [3, 'Corte/Pilotagem'], [4, 'Ajuste/repilotagem'],
-   [5, 'Serv. modelagem externo', '', 30, true], [6, 'Ajuste modelagem'], [7, 'Conversão sistema', '', 12],
-   [8, 'Des./Mod. mensal', '', 4000], [9, 'Encaixe', '', 15]]
-    .forEach(([codigo, descricao, valorMetro = '', valorUnit = '', porHora = false]) =>
-      S.gravar('servicos', { id: 'srv' + codigo, codigo, descricao, valorMetro, valorUnit, porHora }));
-  // Data antiga: se o GitHub já tiver esses serviços (com preços editados), os de lá prevalecem
-  for (const sv of S.listar('servicos')) sv.atualizadoEm = '2000-01-01T00:00:00.000Z';
-  S.salvarLocal();
+
+let iniciado = false;
+S.aoMudar(() => {
+  if (semAcesso) return;
+  if (!iniciado && S.carregou()) {
+    iniciado = true;
+    document.body.classList.remove('sem-login');
+    rotear();
+  }
+});
+
+if (!S.configurado()) {
+  telaMensagem('<p class="ajuda">Falta configurar o Firebase em <code>js/firebase-config.js</code>.</p>');
+} else {
+  S.iniciar();
+  telaMensagem('<p class="ajuda">Carregando...</p>');
+  S.aoLogin(u => {
+    iniciado = false; semAcesso = false;
+    if (!u) { telaLogin(); return; }
+    telaMensagem('<p class="ajuda">Carregando dados...</p>');
+    S.escutar();
+  });
 }
-rotear();
 atualizarIndicador();
-sync();
