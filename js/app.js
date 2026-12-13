@@ -3,10 +3,12 @@ import { calcItem, totaisOS, moeda, decimal, valorCampo, dataBR, hojeISO, numero
 import { gerarPDF, nomeArquivo, compartilharOuBaixar, abrirPDF } from './pdf.js';
 import * as C from './consulta.js';
 import { combobox } from './combo.js';
+import { iniciarPrivacidade } from './privacidade.js';
 
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const app = $('#app');
+iniciarPrivacidade($('#btn-olho'));
 
 function esc(v) {
   return String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -1127,7 +1129,7 @@ S.aoErro(e => {
 });
 
 // ================= INÍCIO =================
-const VERSAO_APP = '15';
+const VERSAO_APP = '16';
 if ('serviceWorker' in navigator) {
   // Procura versão nova ao abrir e sempre que o app volta para a tela
   navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(reg => {
