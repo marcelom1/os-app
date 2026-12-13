@@ -81,8 +81,28 @@ function rotearSemConfirmar() {
 
 // ================= ORDENS =================
 const PREF = 'os-preferencias';
-const pref = Object.assign({ ordem: 'data-desc', cliente: '', ordemClientes: 'nome' }, JSON.parse(localStorage.getItem(PREF) || '{}'));
-const salvarPref = () => localStorage.setItem(PREF, JSON.stringify({ ordem: pref.ordem, cliente: pref.cliente, ordemClientes: pref.ordemClientes }));
+const pref = Object.assign({ ordem: 'data-desc', cliente: '', ordemClientes: 'nome', periodo: 'tudo', de: '', ate: '' }, JSON.parse(localStorage.getItem(PREF) || '{}'));
+const salvarPref = () => localStorage.setItem(PREF, JSON.stringify(pref));
+
+// Período: devolve [inicio, fim] em AAAA-MM-DD (fim inclusive), ou null para "todo o período"
+const PERIODOS = {
+  tudo: 'Todo o período', mes: 'Este mês', 'mes-passado': 'Mês passado', '3meses': 'Últimos 3 meses',
+  ano: 'Este ano', 'ano-passado': 'Ano passado', perso: 'Escolher datas',
+};
+function intervalo(p) {
+  const h = hojeISO(), a = Number(h.slice(0, 4)), m = Number(h.slice(5, 7));
+  const ym = (ano, mes) => { while (mes < 1) { mes += 12; ano--; } return `${ano}-${String(mes).padStart(2, '0')}`; };
+  const fimMes = (ano, mes) => { const d = new Date(ano, mes, 0).getDate(); return `${ym(ano, mes)}-${d}`; };
+  switch (p) {
+    case 'mes': return [`${ym(a, m)}-01`, fimMes(a, m)];
+    case 'mes-passado': { const [aa, mm] = ym(a, m - 1).split('-').map(Number); return [`${ym(aa, mm)}-01`, fimMes(aa, mm)]; }
+    case '3meses': return [`${ym(a, m - 2)}-01`, fimMes(a, m)];
+    case 'ano': return [`${a}-01-01`, `${a}-12-31`];
+    case 'ano-passado': return [`${a - 1}-01-01`, `${a - 1}-12-31`];
+    case 'perso': return (pref.de || pref.ate) ? [pref.de || '0000-01-01', pref.ate || '9999-12-31'] : null;
+    default: return null;
+  }
+}
 let filtroOrdens = { busca: '', status: 'todas' };
 const telaLarga = matchMedia('(min-width: 900px)');
 telaLarga.addEventListener('change', () => { if (!formAlterado && /^#\/(ordens|clientes)$/.test(location.hash)) rotearSemConfirmar(); });
@@ -117,16 +137,24 @@ function telaOrdens() {
   titulo('Ordens de Serviço'); abaAtiva('ordens');
   const clientes = S.listar('clientes').sort((a, b) => porNome(a.nomeFantasia || a.razaoSocial, b.nomeFantasia || b.razaoSocial));
   if (pref.cliente && !clientes.some(c => c.id === pref.cliente)) pref.cliente = '';
+  if (!PERIODOS[pref.periodo]) pref.periodo = 'tudo';
   app.innerHTML = `
     <div class="barra"><input type="search" id="busca" placeholder="Buscar por número, cliente ou serviço" value="${esc(filtroOrdens.busca)}"></div>
     <div class="filtros">
       <label class="sel"><span>Ordenar</span><select id="ordem">
         ${Object.entries(ORDENS_SORT).map(([k, [t]]) => `<option value="${k}" ${pref.ordem === k ? 'selected' : ''}>${t}</option>`).join('')}
       </select></label>
+      <label class="sel"><span>Período</span><select id="f-per">
+        ${Object.entries(PERIODOS).map(([k, t]) => `<option value="${k}" ${pref.periodo === k ? 'selected' : ''}>${t}</option>`).join('')}
+      </select></label>
       <label class="sel"><span>Cliente</span><select id="f-cli">
-        <option value="">Todos</option>
+        <option value="">Todos os clientes</option>
         ${clientes.map(c => `<option value="${c.id}" ${pref.cliente === c.id ? 'selected' : ''}>${esc(c.nomeFantasia || c.razaoSocial)}</option>`).join('')}
       </select></label>
+    </div>
+    <div class="filtros datas" id="datas" ${pref.periodo === 'perso' ? '' : 'hidden'}>
+      <label class="sel"><span>De</span><input type="date" id="f-de" value="${esc(pref.de)}"></label>
+      <label class="sel"><span>Até</span><input type="date" id="f-ate" value="${esc(pref.ate)}"></label>
     </div>
     <div class="chips">
       ${[['todas', 'Todas'], ['receber', 'A receber'], ['pagas', 'Pagas']].map(([k, t]) =>
@@ -140,9 +168,11 @@ function telaOrdens() {
 
   const desenhar = () => {
     const b = semAcento(filtroOrdens.busca);
+    const per = intervalo(pref.periodo);
     const ordens = S.listar('ordens')
       .filter(o => filtroOrdens.status === 'todas' || (filtroOrdens.status === 'pagas' ? o.pago : !o.pago && !historico(o)))
       .filter(o => !pref.cliente || o.clienteId === pref.cliente)
+      .filter(o => !per || ((o.data || '') >= per[0] && (o.data || '') <= per[1]))
       .filter(o => {
         if (!b) return true;
         const c = S.obter('clientes', o.clienteId);
@@ -152,10 +182,18 @@ function telaOrdens() {
       .sort(ORDENS_SORT[pref.ordem]?.[1] || ORDENS_SORT['data-desc'][1]);
 
     const soma = l => l.reduce((s, o) => s + totaisOS(o).total, 0);
-    $('#contagem').innerHTML = ordens.length
-      ? `<b>${ordens.length}</b> ${ordens.length === 1 ? 'ordem' : 'ordens'} · <b>${moeda(soma(ordens))}</b>` : '';
+    const filtrando = per || pref.cliente || filtroOrdens.status !== 'todas' || b;
+    $('#contagem').innerHTML = ordens.length || filtrando
+      ? `<b>${ordens.length}</b> ${ordens.length === 1 ? 'ordem' : 'ordens'} · <b>${moeda(soma(ordens))}</b>`
+        + (per ? ` <span class="per">${per[0] === '0000-01-01' ? 'até' : dataBR(per[0]) + ' a'} ${per[1] === '9999-12-31' ? 'hoje' : dataBR(per[1])}</span>` : '')
+        + (filtrando ? ' <button class="limpar" id="limpar">Limpar filtros</button>' : '') : '';
+    const lp = $('#limpar');
+    if (lp) lp.onclick = () => {
+      Object.assign(pref, { periodo: 'tudo', cliente: '', de: '', ate: '' }); salvarPref();
+      filtroOrdens = { busca: '', status: 'todas' }; telaOrdens();
+    };
     if (!ordens.length) {
-      $('#lista').innerHTML = `<div class="vazio">Nenhuma ordem de serviço${b || pref.cliente || filtroOrdens.status !== 'todas' ? ' encontrada com esses filtros' : ''}.<br>Toque em <b>+</b> para criar.</div>`;
+      $('#lista').innerHTML = `<div class="vazio">Nenhuma ordem de serviço${b || pref.cliente || per || filtroOrdens.status !== 'todas' ? ' encontrada com esses filtros' : ''}.<br>Toque em <b>+</b> para criar.</div>`;
       return;
     }
     // Agrupa por mês quando ordenado por data
@@ -206,6 +244,9 @@ function telaOrdens() {
   $('#busca').oninput = e => { filtroOrdens.busca = e.target.value; desenhar(); };
   $('#ordem').onchange = e => { pref.ordem = e.target.value; salvarPref(); desenhar(); };
   $('#f-cli').onchange = e => { pref.cliente = e.target.value; salvarPref(); desenhar(); };
+  $('#f-per').onchange = e => { pref.periodo = e.target.value; $('#datas').hidden = pref.periodo !== 'perso'; salvarPref(); desenhar(); };
+  $('#f-de').onchange = e => { pref.de = e.target.value; salvarPref(); desenhar(); };
+  $('#f-ate').onchange = e => { pref.ate = e.target.value; salvarPref(); desenhar(); };
   $$('.chip').forEach(ch => ch.onclick = () => {
     filtroOrdens.status = ch.dataset.st;
     $$('.chip').forEach(x => x.classList.toggle('ativo', x === ch));
