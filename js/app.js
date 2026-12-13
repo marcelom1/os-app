@@ -781,6 +781,8 @@ function telaResumo() {
   // Para o limite do MEI contam só as OS com nota fiscal (decisão da Gabi)
   const faturadoNF = total(comNota(doAno));
   const pct = Math.min(100, (faturadoNF / limite) * 100);
+  const pctTot = (total(doAno) / limite) * 100;
+  const pctSem = Math.max(0, Math.min(100, pctTot) - pct);
 
   const meses = Array.from({ length: 12 }, (_, i) => `${ano}-${String(i + 1).padStart(2, '0')}`)
     .map(m => { const l = doAno.filter(o => o.data.startsWith(m)); return { m, com: total(comNota(l)), sem: total(semNota(l)) }; })
@@ -798,11 +800,15 @@ function telaResumo() {
       <div class="kpi"><div class="rot">A receber (todas)</div><div class="val" style="color:var(--alerta)">${moeda(total(aReceber))}</div></div>
     </div>
     <div class="secao" style="margin-bottom:14px">
-      <h2>Notas emitidas em ${ano} × limite do MEI</h2>
-      <div class="linha" style="display:flex;justify-content:space-between"><b>🧾 ${moeda(faturadoNF)}</b><span class="sub" style="margin:0">de ${moeda(limite)} (${pct.toFixed(0)}%)</span></div>
-      <div class="barra-mei"><div style="width:${pct}%"></div></div>
-      <div class="ajuda" style="margin-top:6px">Conta só as OS marcadas "Com nota". Falta ${moeda(Math.max(0, limite - faturadoNF))} para o limite.
-        Sem nota em ${ano}: ${moeda(total(semNota(doAno)))} (não entra nesta conta).</div>
+      <h2>Faturamento ${ano} × limite do MEI</h2>
+      <div class="barra-mei dupla">
+        <div class="b-nf" style="width:${pct}%"></div><div class="b-sem" style="width:${pctSem}%"></div>
+      </div>
+      <div class="mei-leg">
+        <div><span class="pt nf"></span>Com nota <b>${moeda(faturadoNF)}</b> <span class="sub">(${pct.toFixed(0)}%)</span></div>
+        <div><span class="pt sem"></span>Com e sem nota <b>${moeda(total(doAno))}</b> <span class="sub">(${pctTot.toFixed(0)}%)</span></div>
+        <div class="sub">Limite: ${moeda(limite)} · falta ${moeda(Math.max(0, limite - faturadoNF))} contando só com nota, ${moeda(Math.max(0, limite - total(doAno)))} contando tudo</div>
+      </div>
     </div>
     <div class="secao" style="margin-bottom:14px">
       <h2>Com nota × sem nota</h2>
@@ -1008,7 +1014,7 @@ S.aoErro(e => {
 });
 
 // ================= INÍCIO =================
-const VERSAO_APP = '11';
+const VERSAO_APP = '12';
 if ('serviceWorker' in navigator) {
   // Procura versão nova ao abrir e sempre que o app volta para a tela
   navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(reg => {
