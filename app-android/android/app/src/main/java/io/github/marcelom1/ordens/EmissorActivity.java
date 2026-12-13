@@ -10,7 +10,11 @@ import android.os.Environment;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
+import android.content.SharedPreferences;
+import android.webkit.ConsoleMessage;
 import android.webkit.CookieManager;
+import android.webkit.WebStorage;
+import android.widget.PopupMenu;
 import android.webkit.URLUtil;
 import android.webkit.WebChromeClient;
 import android.webkit.WebSettings;
@@ -33,6 +37,7 @@ import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.util.ArrayList;
 import org.json.JSONArray;
 import org.json.JSONObject;
 import org.json.JSONTokener;
@@ -48,6 +53,10 @@ public class EmissorActivity extends AppCompatActivity {
     private Button btEnviar;
     private ProgressBar barra;
     private TextView titulo;
+    private final ArrayList<String> logs = new ArrayList<>();
+    private String uaPadrao;
+    private SharedPreferences prefs;
+    private static final String INICIO = "https://www.nfse.gov.br/EmissorNacional/";
 
     private int dp(int v) {
         return (int) TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v, getResources().getDisplayMetrics());
@@ -93,11 +102,15 @@ public class EmissorActivity extends AppCompatActivity {
         btEnviar = botao("Enviar (0)");
         btEnviar.setOnClickListener(v -> enviar());
         btEnviar.setOnLongClickListener(v -> { limpar(); return true; });
+        Button mais = botao("⋮");
+        mais.setTextSize(TypedValue.COMPLEX_UNIT_SP, 20);
+        mais.setOnClickListener(this::menu);
 
         topo.addView(voltar, new LinearLayout.LayoutParams(-2, -1));
         topo.addView(titulo, new LinearLayout.LayoutParams(0, -2, 1f));
         topo.addView(capturar, new LinearLayout.LayoutParams(-2, -1));
         topo.addView(btEnviar, new LinearLayout.LayoutParams(-2, -1));
+        topo.addView(mais, new LinearLayout.LayoutParams(-2, -1));
 
         barra = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
         barra.setMax(100);
@@ -124,6 +137,10 @@ public class EmissorActivity extends AppCompatActivity {
         ws.setUseWideViewPort(true);
         ws.setBuiltInZoomControls(true);
         ws.setDisplayZoomControls(false);
+        ws.setJavaScriptCanOpenWindowsAutomatically(true);
+        prefs = getSharedPreferences("emissor", MODE_PRIVATE);
+        uaPadrao = ws.getUserAgentString();
+        aplicarModo();
         CookieManager.getInstance().setAcceptCookie(true);
         CookieManager.getInstance().setAcceptThirdPartyCookies(web, true);
 
@@ -135,6 +152,13 @@ public class EmissorActivity extends AppCompatActivity {
             }
         });
         web.setWebChromeClient(new WebChromeClient() {
+            @Override
+            public boolean onConsoleMessage(ConsoleMessage m) {
+                // guarda os avisos/erros do site para diagnosticar problemas (vão junto na captura)
+                if (logs.size() >= 150) logs.remove(0);
+                logs.add(m.messageLevel() + " " + m.message() + " @" + m.sourceId() + ":" + m.lineNumber());
+                return false;
+            }
             @Override
             public void onProgressChanged(WebView view, int p) {
                 barra.setProgress(p);
@@ -153,7 +177,58 @@ public class EmissorActivity extends AppCompatActivity {
 
         atualizarContagem();
         String url = getIntent().getStringExtra("url");
-        web.loadUrl(url != null ? url : "https://www.nfse.gov.br/EmissorNacional/");
+        web.loadUrl(url != null ? url : INICIO);
+    }
+
+    // ---------- Menu ⋮ ----------
+    private void menu(View ancora) {
+        PopupMenu m = new PopupMenu(this, ancora);
+        m.getMenu().add(0, 1, 0, "Recarregar página");
+        m.getMenu().add(0, 2, 1, "Versão de computador").setCheckable(true).setChecked(prefs.getBoolean("desktop", false));
+        m.getMenu().add(0, 3, 2, "Sair do gov.br (apagar login)");
+        m.setOnMenuItemClickListener(item -> {
+            switch (item.getItemId()) {
+                case 1: web.reload(); break;
+                case 2:
+                    prefs.edit().putBoolean("desktop", !prefs.getBoolean("desktop", false)).apply();
+                    aplicarModo();
+                    web.reload();
+                    break;
+                case 3: sair(); break;
+            }
+            return true;
+        });
+        m.show();
+    }
+
+    /** Versão de computador: finge ser um navegador de PC, o site mostra o menu completo em vez do ☰. */
+    private void aplicarModo() {
+        WebSettings ws = web.getSettings();
+        if (prefs.getBoolean("desktop", false)) {
+            String ua = uaPadrao.replaceAll("\\(Linux; Android[^)]*\\)", "(X11; Linux x86_64)")
+                                .replace(" Mobile", "").replace("; wv", "");
+            ws.setUserAgentString(ua);
+        } else {
+            ws.setUserAgentString(null);
+        }
+    }
+
+    private void sair() {
+        new AlertDialog.Builder(this)
+            .setMessage("Sair do gov.br neste app? Vai precisar entrar de novo na próxima vez.")
+            .setPositiveButton("Sair", (d, w) -> {
+                CookieManager cm = CookieManager.getInstance();
+                cm.removeAllCookies(ok -> {
+                    cm.flush();
+                    WebStorage.getInstance().deleteAllData();
+                    web.clearCache(true);
+                    web.clearHistory();
+                    web.loadUrl(INICIO);
+                    Toast.makeText(this, "Saiu do gov.br", Toast.LENGTH_SHORT).show();
+                });
+            })
+            .setNegativeButton("Cancelar", null)
+            .show();
     }
 
     @Override
@@ -205,6 +280,7 @@ public class EmissorActivity extends AppCompatActivity {
             try {
                 Object v = new JSONTokener(valor).nextValue();     // vem como texto JSON entre aspas
                 JSONObject tela = new JSONObject(v.toString());
+                tela.put("console", new JSONArray(logs));
                 JSONArray todas = lerCapturas();
                 todas.put(tela);
                 try (FileOutputStream out = new FileOutputStream(arquivoCapturas())) {
