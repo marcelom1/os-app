@@ -2,6 +2,7 @@ import * as S from './store.js';
 import { calcItem, totaisOS, moeda, decimal, valorCampo, dataBR, hojeISO, numeroOS, nomeCliente, num } from './calc.js';
 import { gerarPDF, nomeArquivo, compartilharOuBaixar, abrirPDF } from './pdf.js';
 import * as C from './consulta.js';
+import { combobox } from './combo.js';
 
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
@@ -305,10 +306,7 @@ function telaOrdem(id) {
       </div>
       <div class="campo" style="margin-top:10px"><label>Cliente</label>
         <div style="display:flex;gap:8px">
-          <select id="f-cliente" style="flex:1">
-            <option value="">— escolha o cliente —</option>
-            ${clientes.map(c => `<option value="${c.id}" ${c.id === os.clienteId ? 'selected' : ''}>${esc(c.codigo ? c.codigo + ' - ' : '')}${esc(nomeCliente(c))}</option>`).join('')}
-          </select>
+          <div id="f-cliente" style="flex:1"></div>
           <button class="btn sec peq" id="novo-cliente" type="button" title="Cadastrar novo cliente">+ Novo</button>
         </div>
         ${os.importada && !(o0 => o0.itens?.some(i => i.servicoId || i.complemento))(os) ? `<div class="ajuda">OS importada da planilha antiga (só número, cliente e data). Pode completar os serviços se quiser.</div>` : ''}
@@ -344,18 +342,35 @@ function telaOrdem(id) {
 
   const marcar = () => { formAlterado = true; };
 
+  const precoServico = s => num(s.valorMetro) ? `${moeda(s.valorMetro)}/metro`
+    : num(s.valorUnit) ? `${moeda(s.valorUnit)}${s.porHora ? '/hora' : ''}` : 'preço livre';
+  const opcoesServ = servicos.map(s => ({
+    id: s.id, codigo: s.codigo, titulo: `${s.codigo} - ${s.descricao}`, direita: precoServico(s), busca: `${s.codigo} ${s.descricao}`,
+  }));
+  const ultimaOS = {};
+  for (const o of S.listar('ordens')) if ((o.data || '') > (ultimaOS[o.clienteId] || '')) ultimaOS[o.clienteId] = o.data;
+  const opcoesCli = clientes.map(c => ({
+    id: c.id, codigo: c.codigo,
+    titulo: c.nomeFantasia || c.razaoSocial,
+    sub: [c.nomeFantasia && semAcento(c.nomeFantasia) !== semAcento(c.razaoSocial) ? c.razaoSocial : '', c.municipio].filter(Boolean).join(' · '),
+    direita: ultimaOS[c.id] ? `última OS ${dataBR(ultimaOS[c.id])}` : '',
+    busca: [c.codigo, c.razaoSocial, c.nomeFantasia, c.documento, C.soDigitos(c.documento), c.municipio].join(' '),
+    ult: ultimaOS[c.id] || '',
+  })).sort((a, b) => b.ult.localeCompare(a.ult) || porNome(a.titulo, b.titulo));
+  const novoCliente = txt => {
+    sessionStorage.setItem('os-rascunho', JSON.stringify(os));
+    sessionStorage.setItem('cliente-sugestao', txt || '');
+    formAlterado = false;
+    location.hash = '#/cliente/novo?volta=rascunho';
+  };
+
   function desenharItens() {
     $('#itens').innerHTML = `<div class="item-cab"><span>#</span><span>Serviço</span><span>Complemento</span><span>Quant.</span><span>Faixa</span><span>Valor metro</span><span>Valor unit.</span><span class="dir">Total</span><span></span></div>` +
     os.itens.map((it, i) => {
       const k = calcItem(it);
-      const temServico = servicos.some(s => s.id === it.servicoId);
       return `<div class="item" data-i="${i}">
         <span class="item-num">${i + 1}</span>
-        <select data-f="servicoId" class="i-serv" aria-label="Serviço">
-          <option value="">— serviço —</option>
-          ${servicos.map(s => `<option value="${s.id}" ${s.id === it.servicoId ? 'selected' : ''}>${esc(s.codigo)} - ${esc(s.descricao)}</option>`).join('')}
-          ${!temServico && it.servicoNome ? `<option value="" selected>${esc(it.servicoNome)}</option>` : ''}
-        </select>
+        <div class="i-serv" data-serv></div>
         <button class="rem i-rem" data-rem="${i}" title="Remover este serviço" type="button">✕</button>
         <input data-f="complemento" class="i-comp" aria-label="Complemento" placeholder="Complemento (ex.: CEM009 - larg. 1,90)" value="${esc(it.complemento)}">
         <div class="campo i-q"><label>${it.porHora ? 'Horas' : 'Quant.'}</label><input data-f="quant" inputmode="decimal" placeholder="${it.porHora ? '1:30' : '0'}" value="${esc(decimal(it.quant))}"></div>
@@ -368,16 +383,25 @@ function telaOrdem(id) {
 
     $$('#itens .item').forEach(el => {
       const i = Number(el.dataset.i);
-      el.querySelector('[data-f=servicoId]').onchange = e => {
-        const s = servicos.find(x => x.id === e.target.value);
+      const definirServico = (s, nomeAvulso = '') => {
         const it = os.itens[i];
         it.servicoId = s?.id || '';
-        it.servicoNome = s?.descricao || '';
+        it.servicoNome = s?.descricao || nomeAvulso;
         it.valorMetro = s?.valorMetro ?? '';
         it.valorUnit = s?.valorUnit ?? '';
         it.porHora = !!s?.porHora;
         marcar(); desenharItens(); desenharTotais();
+        $(`#itens .item[data-i="${i}"] .i-comp`)?.focus(); // próximo passo: complemento
       };
+      combobox(el.querySelector('[data-serv]'), {
+        opcoes: opcoesServ,
+        valor: os.itens[i].servicoId,
+        rotulo: os.itens[i].servicoId ? '' : os.itens[i].servicoNome,
+        placeholder: 'Buscar serviço (nome ou código)',
+        aoEscolher: x => definirServico(servicos.find(s => s.id === x.id)),
+        extras: txt => txt && !opcoesServ.some(o => semAcento(o.titulo).includes(semAcento(txt)))
+          ? [{ titulo: `Usar "${txt}" como serviço avulso`, sub: 'Sem preço do cadastro — digite o valor', acao: () => definirServico(null, txt) }] : [],
+      });
       $$('input[data-f]', el).forEach(inp => {
         inp.oninput = () => {
           const f = inp.dataset.f;
@@ -403,15 +427,24 @@ function telaOrdem(id) {
   }
   desenharItens(); desenharTotais();
 
-  $('#add-item').onclick = () => { os.itens.push(itemVazio()); marcar(); desenharItens(); desenharTotais(); };
+  $('#add-item').onclick = () => {
+    os.itens.push(itemVazio()); marcar(); desenharItens(); desenharTotais();
+    $(`#itens .item[data-i="${os.itens.length - 1}"] .combo-in`)?.focus();
+  };
   $('#f-numero').oninput = e => { os.numero = num(e.target.value) || ''; marcar(); };
   $('#f-data').oninput = e => { os.data = e.target.value; marcar(); };
-  $('#f-cliente').onchange = e => { os.clienteId = e.target.value; marcar(); };
-  $('#novo-cliente').onclick = () => {
-    sessionStorage.setItem('os-rascunho', JSON.stringify(os));
-    formAlterado = false;
-    location.hash = '#/cliente/novo?volta=rascunho';
-  };
+  combobox($('#f-cliente'), {
+    opcoes: opcoesCli,
+    valor: os.clienteId,
+    placeholder: 'Digite o nome, código ou CNPJ do cliente',
+    aoEscolher: x => { os.clienteId = x.id; marcar(); },
+    extras: txt => [{
+      titulo: txt ? `+ Cadastrar "${txt}"` : '+ Cadastrar novo cliente',
+      sub: C.soDigitos(txt).length === 14 ? 'Os dados serão buscados pelo CNPJ' : '',
+      acao: () => novoCliente(txt),
+    }],
+  });
+  $('#novo-cliente').onclick = () => novoCliente('');
   $('#f-obs').oninput = e => { os.observacoes = e.target.value; marcar(); };
   $('#f-anot').oninput = e => { os.anotacoes = e.target.value; marcar(); };
   $('#f-pago').onchange = e => {
@@ -527,6 +560,12 @@ function telaCliente(param) {
   const novo = id === 'novo';
   const c = novo ? { id: S.novoId(), codigo: S.proximoCodigo('clientes'), estado: 'Santa Catarina' } : structuredClone(S.obter('clientes', id) || {});
   if (!novo && !c.id) { app.innerHTML = '<div class="vazio">Cliente não encontrado.</div>'; return; }
+  if (novo) {
+    const sug = (sessionStorage.getItem('cliente-sugestao') || '').trim();
+    sessionStorage.removeItem('cliente-sugestao');
+    if ([11, 14].includes(C.soDigitos(sug).length)) c.documento = C.formatarDocumento(sug);
+    else if (sug) c.razaoSocial = sug;
+  }
   titulo(novo ? 'Novo cliente' : (c.razaoSocial || 'Cliente'), voltaHash || '#/clientes');
 
   const ordens = novo ? [] : S.listar('ordens').filter(o => o.clienteId === c.id).sort((a, b) => b.numero - a.numero);
@@ -604,6 +643,7 @@ function telaCliente(param) {
   });
   campo('documento').addEventListener('blur', () => { campo('documento').value = C.formatarDocumento(campo('documento').value.trim()); });
   $('#c-buscar').onclick = () => buscarCNPJ(true);
+  if (novo && C.soDigitos(c.documento).length === 14) buscarCNPJ(false);
 
   // ---- CEP ----
   let ultimoCEP = C.soDigitos(c.cep);
@@ -914,7 +954,7 @@ S.aoErro(e => {
 });
 
 // ================= INÍCIO =================
-const VERSAO_APP = '8';
+const VERSAO_APP = '9';
 if ('serviceWorker' in navigator) {
   // Procura versão nova ao abrir e sempre que o app volta para a tela
   navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(reg => {
