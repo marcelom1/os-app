@@ -1,6 +1,7 @@
 import * as S from './store.js';
 import { calcItem, totaisOS, moeda, decimal, valorCampo, dataBR, hojeISO, numeroOS, nomeCliente, num } from './calc.js';
 import { gerarPDF, nomeArquivo, compartilharOuBaixar, abrirPDF } from './pdf.js';
+import * as C from './consulta.js';
 
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
@@ -512,7 +513,7 @@ function telaClientes() {
 
 const CAMPOS_CLIENTE = [
   ['razaoSocial', 'Razão social / Nome *'], ['nomeFantasia', 'Nome fantasia'],
-  ['documento', 'CNPJ / CPF', 'numeric'], ['telefone', 'Telefone', 'tel'], ['email', 'E-mail', 'email'],
+  ['telefone', 'Telefone', 'tel'], ['email', 'E-mail', 'email'],
   ['cep', 'CEP', 'numeric'], ['endereco', 'Endereço'], ['bairro', 'Bairro'],
   ['municipio', 'Município'], ['estado', 'Estado'],
 ];
@@ -531,11 +532,21 @@ function telaCliente(param) {
   const ordens = novo ? [] : S.listar('ordens').filter(o => o.clienteId === c.id).sort((a, b) => b.numero - a.numero);
   app.innerHTML = `
   <div class="form">
+    <div class="secao busca-cnpj">
+      <div class="campo"><label>CNPJ ou CPF</label>
+        <div style="display:flex;gap:8px">
+          <input data-f="documento" id="c-doc" inputmode="numeric" autocomplete="off" placeholder="Digite o CNPJ para preencher sozinho" value="${esc(c.documento)}" style="flex:1">
+          <button class="btn sec peq" id="c-buscar" type="button">🔎 Buscar</button>
+        </div>
+        <div class="ajuda" id="c-msg">${novo ? 'Com o CNPJ, os dados da empresa são preenchidos automaticamente (Receita Federal).' : ''}</div>
+      </div>
+    </div>
     <div class="secao">
       <div class="campo"><label>Código</label><input id="c-codigo" inputmode="numeric" value="${esc(c.codigo)}"></div>
       ${CAMPOS_CLIENTE.map(([f, rot, tipo]) => `
         <div class="campo"><label>${rot}</label>
         <input data-f="${f}" ${tipo === 'email' ? 'type="email"' : tipo === 'tel' ? 'type="tel"' : ''} ${tipo === 'numeric' ? 'inputmode="numeric"' : ''} value="${esc(c[f])}"></div>`).join('')}
+      <div class="ajuda" id="cep-msg"></div>
     </div>
     <div class="acoes">
       <button class="btn" id="salvar">Salvar</button>
@@ -545,7 +556,77 @@ function telaCliente(param) {
       ${ordens.map(o => `<a class="card" href="#/ordem/${o.id}"><div class="linha"><span class="num">OS ${numeroOS(o.numero)}</span><span>${dataBR(o.data)}</span><b>${moeda(totaisOS(o).total)}</b></div></a>`).join('')}
     </div></div>` : ''}
   </div>`;
-  $$('input', app).forEach(i => i.oninput = () => { formAlterado = true; });
+  $$('input', app).forEach(i => i.addEventListener('input', () => { formAlterado = true; }));
+
+  const campo = f => $(`input[data-f="${f}"]`, app);
+  const msg = (el, txt, tipo = '') => { el.className = 'ajuda ' + tipo; el.innerHTML = txt; };
+
+  // ---- CNPJ ----
+  let ultimoBuscado = '';
+  async function buscarCNPJ(manual) {
+    const doc = C.soDigitos(campo('documento').value);
+    const m = $('#c-msg');
+    if (doc.length === 11) { msg(m, 'CPF não tem consulta pública. Preencha os dados — o <b>CEP</b> completa o endereço.'); return; }
+    if (doc.length !== 14) { if (manual) msg(m, 'Digite os 14 números do CNPJ.', 'aviso'); return; }
+    if (!C.cnpjValido(doc)) { msg(m, 'CNPJ inválido — confira os números.', 'erro'); return; }
+    if (!manual && doc === ultimoBuscado) return;
+    ultimoBuscado = doc;
+    const outro = S.listar('clientes').find(x => x.id !== c.id && C.soDigitos(x.documento) === doc);
+    if (outro) {
+      msg(m, `⚠️ Este CNPJ já está cadastrado: <a href="#/cliente/${outro.id}">${esc(outro.nomeFantasia || outro.razaoSocial)}</a>.`, 'aviso');
+      return;
+    }
+    const bt = $('#c-buscar'); bt.disabled = true; bt.textContent = 'Buscando…';
+    msg(m, 'Consultando a Receita Federal…');
+    try {
+      const d = await C.consultarCNPJ(doc);
+      const campos = ['razaoSocial', 'nomeFantasia', 'telefone', 'email', 'cep', 'endereco', 'bairro', 'municipio', 'estado'];
+      const diferentes = campos.filter(f => campo(f).value.trim() && d[f] && campo(f).value.trim() !== d[f]);
+      const substituir = !diferentes.length || confirm('Encontrei os dados na Receita Federal. Substituir os dados que já estão preenchidos?\n\n(Cancelar = completar só os campos vazios)');
+      for (const f of campos) {
+        if (!d[f]) continue;
+        if (substituir || !campo(f).value.trim()) campo(f).value = d[f];
+      }
+      campo('documento').value = d.documento;
+      ultimoCEP = C.soDigitos(campo('cep').value);
+      formAlterado = true;
+      const sit = d.situacao && d.situacao.toUpperCase() !== 'ATIVA'
+        ? ` <b class="txt-erro">Situação na Receita: ${esc(d.situacao)}.</b>` : '';
+      msg(m, `✔ Dados preenchidos: <b>${esc(d.razaoSocial)}</b>. Confira e salve.${sit}`, sit ? 'aviso' : 'ok');
+    } catch (e) {
+      console.warn(e);
+      msg(m, e.naoEncontrado ? 'CNPJ não encontrado na Receita. Preencha os dados manualmente.'
+        : 'Não foi possível consultar agora (sem internet ou serviço fora do ar). Tente de novo ou preencha manualmente.', 'aviso');
+    } finally { bt.disabled = false; bt.textContent = '🔎 Buscar'; }
+  }
+  campo('documento').addEventListener('input', () => {
+    if (C.soDigitos(campo('documento').value).length === 14) buscarCNPJ(false);
+  });
+  campo('documento').addEventListener('blur', () => { campo('documento').value = C.formatarDocumento(campo('documento').value.trim()); });
+  $('#c-buscar').onclick = () => buscarCNPJ(true);
+
+  // ---- CEP ----
+  let ultimoCEP = C.soDigitos(c.cep);
+  campo('cep').addEventListener('input', async () => {
+    const cep = C.soDigitos(campo('cep').value);
+    if (cep.length !== 8 || cep === ultimoCEP) return;
+    ultimoCEP = cep;
+    const m = $('#cep-msg'); msg(m, 'Buscando endereço do CEP…');
+    try {
+      const d = await C.consultarCEP(cep);
+      campo('cep').value = d.cep;
+      for (const f of ['bairro', 'municipio', 'estado']) if (d[f]) campo(f).value = d[f];
+      if (d.endereco && !campo('endereco').value.trim()) {
+        campo('endereco').value = d.endereco + ', ';
+        campo('endereco').focus();
+        msg(m, '✔ Endereço preenchido pelo CEP — complete com o <b>número</b>.', 'ok');
+      } else msg(m, '✔ Bairro, cidade e estado preenchidos pelo CEP.', 'ok');
+      formAlterado = true;
+    } catch (e) {
+      msg(m, e.naoEncontrado ? 'CEP não encontrado.' : 'Não foi possível consultar o CEP agora.', 'aviso');
+    }
+  });
+
   $('#salvar').onclick = () => {
     for (const i of $$('input[data-f]', app)) c[i.dataset.f] = i.value.trim();
     c.codigo = num($('#c-codigo').value) || S.proximoCodigo('clientes');

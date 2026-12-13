@@ -268,3 +268,10 @@ a.tr:hover { background: var(--cor-clara); }
   .filtros.datas .sel > span { display: inline; padding-left: 8px; }
   .filtros .sel select { padding: 9px 6px; font-size: 15px; }
 }
+
+/* Busca de CNPJ / CEP */
+.busca-cnpj { border-color: var(--cor); background: #fdf8fb; }
+.ajuda.ok { color: var(--ok); }
+.ajuda.aviso { color: var(--alerta); }
+.ajuda.erro, .txt-erro { color: var(--erro); }
+.ajuda:empty { display: none; }
