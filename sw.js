@@ -1,6 +1,6 @@
 // Guarda os arquivos do app para funcionar sem internet.
 // Ao publicar uma versão nova, aumente o número abaixo (e VERSAO_APP em js/app.js).
-const VERSAO = 'os-v14';
+const VERSAO = 'os-v15';
 const ARQUIVOS = [
   './', 'index.html', 'css/app.css', 'manifest.webmanifest',
   'js/app.js', 'js/store.js', 'js/firebase-config.js', 'js/calc.js', 'js/pdf.js', 'js/consulta.js', 'js/combo.js',

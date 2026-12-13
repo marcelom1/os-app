@@ -544,20 +544,36 @@ function telaClientes() {
     recente: ['Última OS mais recente', (a, b) => (b.ultima || '').localeCompare(a.ultima || '')],
   };
   if (!ORD[pref.ordemClientes]) pref.ordemClientes = 'nome';
+  const todas = S.listar('ordens');
+  const anos = [...new Set(todas.map(o => (o.data || '').slice(0, 4)).filter(Boolean))].sort().reverse();
+  const anoAtual = hojeISO().slice(0, 4);
+  if (!anos.includes(anoAtual)) anos.unshift(anoAtual);
+  if (pref.anoClientes === undefined) pref.anoClientes = anoAtual;      // começa mostrando o ano atual
+  if (pref.anoClientes && !anos.includes(pref.anoClientes)) pref.anoClientes = anoAtual;
   app.innerHTML = `
     <div class="barra"><input type="search" id="busca" placeholder="Buscar cliente" value="${esc(buscaClientes)}"></div>
     <div class="filtros"><label class="sel"><span>Ordenar</span><select id="ordem">
       ${Object.entries(ORD).map(([k, [t]]) => `<option value="${k}" ${pref.ordemClientes === k ? 'selected' : ''}>${t}</option>`).join('')}
+    </select></label>
+    <label class="sel"><span>Valores de</span><select id="f-ano">
+      ${anos.map(a => `<option value="${a}" ${pref.anoClientes === a ? 'selected' : ''}>${a}</option>`).join('')}
+      <option value="" ${pref.anoClientes === '' ? 'selected' : ''}>Todo o período</option>
     </select></label></div>
+    <div class="contagem" id="contagem"></div>
     <div class="lista" id="lista"></div>
     ${fab('#/cliente/novo')}`;
-  const stats = {};
-  for (const o of S.listar('ordens')) {
-    const st = stats[o.clienteId] ||= { qtd: 0, total: 0, ultima: '' };
-    st.qtd++; st.total += totaisOS(o).total;
-    if ((o.data || '') > st.ultima) st.ultima = o.data;
-  }
   const desenhar = () => {
+    // Quantidade e valor: só do ano escolhido. "Última OS": de qualquer época.
+    const stats = {};
+    for (const o of todas) {
+      const st = stats[o.clienteId] ||= { qtd: 0, total: 0, ultima: '' };
+      if ((o.data || '') > st.ultima) st.ultima = o.data;
+      if (pref.anoClientes && !(o.data || '').startsWith(pref.anoClientes)) continue;
+      st.qtd++; st.total += totaisOS(o).total;
+    }
+    const soma = Object.values(stats).reduce((t, x) => t + x.total, 0);
+    const nOS = Object.values(stats).reduce((t, x) => t + x.qtd, 0);
+    $('#contagem').innerHTML = `<b>${nOS}</b> OS · <b>${moeda(soma)}</b> <span class="per">${pref.anoClientes ? 'em ' + pref.anoClientes : 'em todo o período'}</span>`;
     const b = semAcento(buscaClientes);
     const lista = S.listar('clientes')
       .filter(c => !b || semAcento([c.codigo, c.razaoSocial, c.nomeFantasia, c.documento, c.municipio, c.telefone].join(' ')).includes(b))
@@ -567,11 +583,13 @@ function telaClientes() {
       <a class="card" href="#/cliente/${c.id}">
         <div class="linha"><b class="cli">${esc(c.nomeFantasia || c.razaoSocial)}</b><b class="valor">${qtd ? moeda(total) : ''}</b></div>
         <div class="serv">${esc([c.nomeFantasia && semAcento(c.nomeFantasia) !== semAcento(c.razaoSocial) ? c.razaoSocial : '', c.municipio].filter(Boolean).join(' · ')) || '&nbsp;'}</div>
-        <div class="meta">${qtd ? `<b>${qtd}</b> OS · última em ${dataBR(ultima)}` : 'Nenhuma OS ainda'}</div>
+        <div class="meta">${qtd ? `<b>${qtd}</b> OS${pref.anoClientes ? ' em ' + pref.anoClientes : ''} · última em ${dataBR(ultima)}`
+          : ultima ? `Nenhuma OS em ${pref.anoClientes} · última em ${dataBR(ultima)}` : 'Nenhuma OS ainda'}</div>
       </a>`).join('') : '<div class="vazio">Nenhum cliente. Toque em <b>+</b> para cadastrar.</div>';
   };
   $('#busca').oninput = e => { buscaClientes = e.target.value; desenhar(); };
   $('#ordem').onchange = e => { pref.ordemClientes = e.target.value; salvarPref(); desenhar(); };
+  $('#f-ano').onchange = e => { pref.anoClientes = e.target.value; salvarPref(); desenhar(); };
   desenhar();
 }
 
@@ -1109,7 +1127,7 @@ S.aoErro(e => {
 });
 
 // ================= INÍCIO =================
-const VERSAO_APP = '14';
+const VERSAO_APP = '15';
 if ('serviceWorker' in navigator) {
   // Procura versão nova ao abrir e sempre que o app volta para a tela
   navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(reg => {
