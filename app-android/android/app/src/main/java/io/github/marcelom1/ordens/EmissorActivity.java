@@ -5,6 +5,7 @@ import android.app.DownloadManager;
 import android.content.Intent;
 import android.graphics.Color;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
 import android.util.TypedValue;
@@ -75,9 +76,18 @@ public class EmissorActivity extends AppCompatActivity {
         return b;
     }
 
+    private static boolean pastaSeparada = false;
+
     @Override
     protected void onCreate(Bundle estado) {
         super.onCreate(estado);
+        // Roda em processo próprio (":emissor") com dados de navegador SEPARADOS do app principal:
+        // cookies/armazenamento do gov.br nunca se misturam com o login Google do app,
+        // e "Sair do gov.br" pode apagar tudo daqui sem deslogar o app.
+        if (Build.VERSION.SDK_INT >= 28 && !pastaSeparada) {
+            try { WebView.setDataDirectorySuffix("emissor"); } catch (Exception ignorado) { }
+            pastaSeparada = true;
+        }
         int roxo = Color.parseColor("#7A3E65");
 
         LinearLayout raiz = new LinearLayout(this);
