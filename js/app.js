@@ -4,7 +4,7 @@ import { gerarPDF, nomeArquivo, compartilharOuBaixar, abrirPDF } from './pdf.js'
 import * as C from './consulta.js';
 import { combobox } from './combo.js';
 import { iniciarPrivacidade } from './privacidade.js';
-import { nativo, compartilharArquivo, textoBase64, procurarAtualizacao, instalarAtualizacao, infoApp, ajustarBarras, abrirEmissor, infoBiometria, definirBiometria } from './nativo.js';
+import { nativo, compartilharArquivo, textoBase64, procurarAtualizacao, instalarAtualizacao, infoApp, ajustarBarras, abrirEmissor, infoBiometria, definirBiometria, compartilharTexto } from './nativo.js';
 
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
@@ -950,6 +950,16 @@ function telaAjustes() {
     </div>
 
     ${nativo() ? `<div class="secao">
+      <h2>💻 Abrir no computador</h2>
+      <p class="ajuda">No notebook, abra o navegador (Chrome, Edge...) e digite este endereço. Entre com a mesma conta Google; os dados são os mesmos do app.</p>
+      <input id="link-web" readonly value="${LINK_WEB}" style="font-weight:600" onclick="this.select()">
+      <div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap">
+        <button class="btn sec" id="link-copiar" type="button">Copiar link</button>
+        <button class="btn sec" id="link-enviar" type="button">Enviar (WhatsApp, e-mail…)</button>
+      </div>
+    </div>` : ''}
+
+    ${nativo() ? `<div class="secao">
       <h2>🔒 Bloqueio do app</h2>
       <label style="display:flex;gap:10px;align-items:center"><input type="checkbox" id="bio-ativo" style="width:auto" disabled> Pedir digital, rosto ou PIN do celular ao abrir o app</label>
       <p class="ajuda" id="bio-msg">Verificando…</p>
@@ -1036,6 +1046,15 @@ function telaAjustes() {
     verificarAppAndroid(true);
   });
   ligarBiometria();
+  const lc = $('#link-copiar');
+  if (lc) {
+    lc.onclick = async () => {
+      try { await navigator.clipboard.writeText(LINK_WEB); }
+      catch { const i = $('#link-web'); i.select(); document.execCommand('copy'); }
+      toast('Link copiado ✔');
+    };
+    $('#link-enviar').onclick = () => compartilharTexto('Ordens de Serviço', 'Sistema de Ordens de Serviço: ' + LINK_WEB).catch(() => toast('Não consegui abrir o compartilhar'));
+  }
   if (nativo()) infoApp().then(i => { const el = $('#versao-android'); if (el) el.textContent = ` · App Android ${i.versionName}`; }).catch(() => {});
   $('#sair').onclick = async () => { if (confirm('Sair da conta neste aparelho?')) await S.sair(); };
   $('#b-exportar').onclick = () => {
@@ -1188,7 +1207,8 @@ S.aoErro(e => {
 });
 
 // ================= INÍCIO =================
-const VERSAO_APP = '20';
+const LINK_WEB = 'https://marcelom1.github.io/os-app/';
+const VERSAO_APP = '21';
 if ('serviceWorker' in navigator) {
   // Procura versão nova ao abrir e sempre que o app volta para a tela
   navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(reg => {

@@ -67,3 +67,9 @@ export function ajustarBarras() {
 // ---------- Bloqueio com biometria (digital, rosto ou PIN do celular) ----------
 export const infoBiometria = () => chamar('Biometria', 'info');
 export const definirBiometria = ativo => chamar('Biometria', 'definir', { ativo });
+
+// Compartilha um texto/link (WhatsApp, e-mail...)
+export async function compartilharTexto(titulo, texto, url) {
+  try { await chamar('Share', 'share', { title: titulo, text: texto, url, dialogTitle: titulo }); }
+  catch (e) { if (!/cancel/i.test(String(e?.message || e))) throw e; }
+}
