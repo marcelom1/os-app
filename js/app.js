@@ -993,12 +993,14 @@ function telaAjustes() {
       </div>
     </div>
 
-    <div class="secao">
+    ${nativo() ? '' : `<div class="secao">
       <h2>Instalar como aplicativo</h2>
-      <p class="ajuda"><b>Android (Chrome):</b> menu ⋮ → <i>Instalar app</i> (ou <i>Adicionar à tela inicial</i>).<br>
-      <b>iPhone (Safari):</b> botão Compartilhar → <i>Adicionar à Tela de Início</i>.<br>
-      <b>Computador (Chrome/Edge):</b> ícone de instalar na barra de endereço.</p>
-    </div>
+      <p class="ajuda"><b>Celular Android:</b> baixe o app pelo link abaixo e abra o arquivo para instalar
+      (se o Android pedir, permita instalar desta fonte). Depois ele se atualiza sozinho.</p>
+      <a class="btn sec" href="https://github.com/marcelom1/os-app/releases/latest/download/Ordens.apk" style="align-self:flex-start;text-decoration:none">📲 Baixar app Android</a>
+      <p class="ajuda" style="margin-top:10px"><b>Computador (Chrome/Edge):</b> ícone de instalar na barra de endereço, para abrir numa janela própria.<br>
+      <b>iPhone (Safari):</b> botão Compartilhar → <i>Adicionar à Tela de Início</i>.</p>
+    </div>`}
     ${avisoAtualizacao()}
     <p class="ajuda" style="text-align:center">Versão do app: ${VERSAO_APP}<span id="versao-android"></span></p>
   </div>`;
@@ -1208,7 +1210,7 @@ S.aoErro(e => {
 
 // ================= INÍCIO =================
 const LINK_WEB = 'https://marcelom1.github.io/os-app/';
-const VERSAO_APP = '21';
+const VERSAO_APP = '22';
 if ('serviceWorker' in navigator) {
   // Procura versão nova ao abrir e sempre que o app volta para a tela
   navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(reg => {
