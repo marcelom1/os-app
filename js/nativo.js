@@ -63,3 +63,7 @@ export async function abrirEmissor() {
 export function ajustarBarras() {
   if (nativo()) chamar('SystemBars', 'setStyle', { style: 'DARK', bar: 'StatusBar' }).catch(() => {});
 }
+
+// ---------- Bloqueio com biometria (digital, rosto ou PIN do celular) ----------
+export const infoBiometria = () => chamar('Biometria', 'info');
+export const definirBiometria = ativo => chamar('Biometria', 'definir', { ativo });

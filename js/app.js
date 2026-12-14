@@ -4,7 +4,7 @@ import { gerarPDF, nomeArquivo, compartilharOuBaixar, abrirPDF } from './pdf.js'
 import * as C from './consulta.js';
 import { combobox } from './combo.js';
 import { iniciarPrivacidade } from './privacidade.js';
-import { nativo, compartilharArquivo, textoBase64, procurarAtualizacao, instalarAtualizacao, infoApp, ajustarBarras, abrirEmissor } from './nativo.js';
+import { nativo, compartilharArquivo, textoBase64, procurarAtualizacao, instalarAtualizacao, infoApp, ajustarBarras, abrirEmissor, infoBiometria, definirBiometria } from './nativo.js';
 
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
@@ -950,6 +950,12 @@ function telaAjustes() {
     </div>
 
     ${nativo() ? `<div class="secao">
+      <h2>🔒 Bloqueio do app</h2>
+      <label style="display:flex;gap:10px;align-items:center"><input type="checkbox" id="bio-ativo" style="width:auto" disabled> Pedir digital, rosto ou PIN do celular ao abrir o app</label>
+      <p class="ajuda" id="bio-msg">Verificando…</p>
+    </div>` : ''}
+
+    ${nativo() ? `<div class="secao">
       <h2>🧾 Nota fiscal (em teste)</h2>
       <p class="ajuda">Abre o Emissor Nacional aqui dentro do app. Entre com o gov.br e emita como sempre.
       Para ensinar o preenchimento automático: em <b>cada etapa</b> da emissão, toque em <b>📋 Capturar</b> (no topo).
@@ -1029,6 +1035,7 @@ function telaAjustes() {
     $('#emissor-msg').innerHTML = '⚠️ Esta função precisa da versão nova do app. Toque em <b>Atualizar</b> no aviso verde (se não aparecer, feche e abra o app).';
     verificarAppAndroid(true);
   });
+  ligarBiometria();
   if (nativo()) infoApp().then(i => { const el = $('#versao-android'); if (el) el.textContent = ` · App Android ${i.versionName}`; }).catch(() => {});
   $('#sair').onclick = async () => { if (confirm('Sair da conta neste aparelho?')) await S.sair(); };
   $('#b-exportar').onclick = () => {
@@ -1181,7 +1188,7 @@ S.aoErro(e => {
 });
 
 // ================= INÍCIO =================
-const VERSAO_APP = '19';
+const VERSAO_APP = '20';
 if ('serviceWorker' in navigator) {
   // Procura versão nova ao abrir e sempre que o app volta para a tela
   navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(reg => {
@@ -1222,3 +1229,29 @@ if (!S.configurado()) {
   });
 }
 atualizarIndicador();
+
+// Ajustes: liga/desliga o bloqueio do app com biometria
+function ligarBiometria() {
+  const cx = $('#bio-ativo'), msg = $('#bio-msg');
+  if (!cx) return;
+  const texto = ativo => ativo
+    ? 'Ligado: ao abrir o app (ou voltar depois de 1 minuto fora) ele pede a digital, o rosto ou o PIN do celular.'
+    : 'Desligado: o app abre direto.';
+  infoBiometria().then(i => {
+    if (!i.disponivel) {
+      msg.textContent = 'Este celular não tem digital, rosto ou PIN de tela configurado. Configure nas Configurações do Android para usar o bloqueio.';
+      return;
+    }
+    cx.checked = i.ativo; cx.disabled = false; msg.textContent = texto(i.ativo);
+    cx.onchange = async () => {
+      const quer = cx.checked;
+      cx.disabled = true;
+      try { await definirBiometria(quer); msg.textContent = texto(quer); toast(quer ? 'Bloqueio ligado 🔒' : 'Bloqueio desligado'); }
+      catch { cx.checked = !quer; }
+      cx.disabled = false;
+    };
+  }).catch(() => {
+    msg.innerHTML = '⚠️ Esta função precisa da versão nova do app. Toque em <b>Atualizar</b> no aviso verde (se não aparecer, feche e abra o app).';
+    verificarAppAndroid(true);
+  });
+}

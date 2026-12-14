@@ -19,6 +19,7 @@ public class EmissorPlugin extends Plugin {
         }
         Intent i = new Intent(getContext(), EmissorActivity.class);
         i.putExtra("url", url);
+        MainActivity.voltarSemBloqueio = true;   // ao voltar do Emissor não pede a biometria de novo
         getActivity().startActivity(i);
         call.resolve();
     }
