@@ -11,6 +11,7 @@ import android.os.Environment;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
+import android.view.ViewGroup;
 import android.content.SharedPreferences;
 import android.webkit.ConsoleMessage;
 import android.webkit.CookieManager;
@@ -21,6 +22,7 @@ import android.webkit.WebChromeClient;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import android.webkit.JavascriptInterface;
 import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
@@ -36,6 +38,7 @@ import androidx.core.content.FileProvider;
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowInsetsCompat;
+import androidx.swiperefreshlayout.widget.SwipeRefreshLayout;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileOutputStream;
@@ -59,6 +62,19 @@ public class EmissorActivity extends AppCompatActivity {
     private ProgressBar barra;
     private TextView titulo;
     private LinearLayout aviso;
+    private SwipeRefreshLayout puxar;
+    /** false quando o dedo começou dentro de uma área do site que está rolada (aí puxar rola, não recarrega). */
+    private volatile boolean noTopo = true;
+
+    /** Único método exposto ao site: avisa se o toque começou numa área rolada. */
+    public class Toque {
+        @JavascriptInterface public void topo(boolean v) { noTopo = v; }
+    }
+    private static final String JS_TOQUE =
+        "(function(){if(window.__ordensToque)return;window.__ordensToque=1;" +
+        "document.addEventListener('touchstart',function(e){var el=e.target,t=true;" +
+        "while(el&&el.nodeType===1){if(el.scrollTop>0){t=false;break;}el=el.parentElement;}" +
+        "try{OrdensToque.topo(t);}catch(x){}},{passive:true,capture:true});})();";
     private TextView avisoTexto;
     private final ArrayList<String> logs = new ArrayList<>();
     private String uaPadrao;
@@ -161,7 +177,15 @@ public class EmissorActivity extends AppCompatActivity {
         raiz.addView(topo, new LinearLayout.LayoutParams(-1, -2));
         raiz.addView(barra, new LinearLayout.LayoutParams(-1, dp(3)));
         raiz.addView(aviso, new LinearLayout.LayoutParams(-1, -2));
-        raiz.addView(web, new LinearLayout.LayoutParams(-1, 0, 1f));
+        // Puxar para baixo (no topo da página) recarrega
+        puxar = new SwipeRefreshLayout(this);
+        puxar.addView(web, new ViewGroup.LayoutParams(-1, -1));
+        puxar.setColorSchemeColors(roxo);
+        puxar.setDistanceToTriggerSync(dp(140));          // precisa puxar bem, para não recarregar sem querer
+        puxar.setOnChildScrollUpCallback((pai, filho) -> web.getScrollY() > 0 || !noTopo);
+        web.addJavascriptInterface(new Toque(), "OrdensToque");
+        puxar.setOnRefreshListener(this::recarregar);
+        raiz.addView(puxar, new LinearLayout.LayoutParams(-1, 0, 1f));
         setContentView(raiz);
 
         // Android 15+: o app desenha atrás das barras do sistema; deixa espaço para elas e para o teclado
@@ -202,6 +226,8 @@ public class EmissorActivity extends AppCompatActivity {
             }
             @Override
             public void onPageFinished(WebView view, String url) {
+                puxar.setRefreshing(false);
+                view.evaluateJavascript(JS_TOQUE, null);
                 if (view.getTitle() != null && !view.getTitle().isEmpty()) titulo.setText(view.getTitle());
                 CookieManager.getInstance().flush();
             }
@@ -236,6 +262,7 @@ public class EmissorActivity extends AppCompatActivity {
     }
 
     private void mostrarErro(String msg) {
+        puxar.setRefreshing(false);
         avisoTexto.setText(msg);
         aviso.setVisibility(View.VISIBLE);
     }
