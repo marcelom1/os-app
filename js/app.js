@@ -345,7 +345,7 @@ function telaOrdem(id) {
         </div>
       </div>
       <div class="grade" id="campo-nnf" ${os.notaFiscal ? '' : 'hidden'}>
-        <div class="campo"><label>Número da nota (opcional)</label><input id="f-nnf" inputmode="numeric" value="${esc(os.numeroNF || '')}" placeholder="Ex.: 123"></div>
+        <div class="campo"><label>Nº da nota (opcional)</label><input id="f-nnf" inputmode="numeric" value="${esc(os.numeroNF || '')}" placeholder="Ex.: 123"></div>
         <div class="campo"><label>Emitida em</label><input id="f-dnf" type="date" value="${esc(os.dataNF || '')}"></div>
       </div>
       <label style="display:flex;gap:10px;align-items:center;margin-top:6px">
@@ -1210,7 +1210,7 @@ S.aoErro(e => {
 
 // ================= INÍCIO =================
 const LINK_WEB = 'https://marcelom1.github.io/os-app/';
-const VERSAO_APP = '22';
+const VERSAO_APP = '23';
 if ('serviceWorker' in navigator) {
   // Procura versão nova ao abrir e sempre que o app volta para a tela
   navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(reg => {
