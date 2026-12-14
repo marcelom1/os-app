@@ -21,6 +21,10 @@ import android.webkit.WebChromeClient;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import android.webkit.WebResourceError;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
+import android.graphics.Bitmap;
 import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
@@ -54,6 +58,8 @@ public class EmissorActivity extends AppCompatActivity {
     private Button btEnviar;
     private ProgressBar barra;
     private TextView titulo;
+    private LinearLayout aviso;
+    private TextView avisoTexto;
     private final ArrayList<String> logs = new ArrayList<>();
     private String uaPadrao;
     private SharedPreferences prefs;
@@ -107,6 +113,9 @@ public class EmissorActivity extends AppCompatActivity {
         titulo.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
         titulo.setSingleLine(true);
         titulo.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        Button recarregar = botao("⟳");
+        recarregar.setTextSize(TypedValue.COMPLEX_UNIT_SP, 22);
+        recarregar.setOnClickListener(v -> recarregar());
         Button capturar = botao("📋 Capturar");
         capturar.setOnClickListener(v -> capturar());
         btEnviar = botao("Enviar (0)");
@@ -118,6 +127,7 @@ public class EmissorActivity extends AppCompatActivity {
 
         topo.addView(voltar, new LinearLayout.LayoutParams(-2, -1));
         topo.addView(titulo, new LinearLayout.LayoutParams(0, -2, 1f));
+        topo.addView(recarregar, new LinearLayout.LayoutParams(-2, -1));
         topo.addView(capturar, new LinearLayout.LayoutParams(-2, -1));
         topo.addView(btEnviar, new LinearLayout.LayoutParams(-2, -1));
         topo.addView(mais, new LinearLayout.LayoutParams(-2, -1));
@@ -125,11 +135,32 @@ public class EmissorActivity extends AppCompatActivity {
         barra = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
         barra.setMax(100);
 
+        // Aviso quando o site dá erro (fora do ar, 403, sem internet...)
+        aviso = new LinearLayout(this);
+        aviso.setOrientation(LinearLayout.HORIZONTAL);
+        aviso.setGravity(Gravity.CENTER_VERTICAL);
+        aviso.setBackgroundColor(Color.parseColor("#FFF3CD"));
+        aviso.setPadding(dp(12), dp(6), dp(6), dp(6));
+        avisoTexto = new TextView(this);
+        avisoTexto.setTextColor(Color.parseColor("#5C4400"));
+        avisoTexto.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        Button deNovo = botao("Tentar de novo");
+        deNovo.setTextColor(Color.parseColor("#7A3E65"));
+        deNovo.setOnClickListener(v -> recarregar());
+        Button inicio = botao("Início");
+        inicio.setTextColor(Color.parseColor("#7A3E65"));
+        inicio.setOnClickListener(v -> { aviso.setVisibility(View.GONE); web.loadUrl(INICIO); });
+        aviso.addView(avisoTexto, new LinearLayout.LayoutParams(0, -2, 1f));
+        aviso.addView(deNovo, new LinearLayout.LayoutParams(-2, -2));
+        aviso.addView(inicio, new LinearLayout.LayoutParams(-2, -2));
+        aviso.setVisibility(View.GONE);
+
         web = new WebView(this);
         web.setBackgroundColor(Color.WHITE);
 
         raiz.addView(topo, new LinearLayout.LayoutParams(-1, -2));
         raiz.addView(barra, new LinearLayout.LayoutParams(-1, dp(3)));
+        raiz.addView(aviso, new LinearLayout.LayoutParams(-1, -2));
         raiz.addView(web, new LinearLayout.LayoutParams(-1, 0, 1f));
         setContentView(raiz);
 
@@ -155,6 +186,20 @@ public class EmissorActivity extends AppCompatActivity {
         CookieManager.getInstance().setAcceptThirdPartyCookies(web, true);
 
         web.setWebViewClient(new WebViewClient() {
+            @Override
+            public void onPageStarted(WebView view, String url, Bitmap icone) {
+                aviso.setVisibility(View.GONE);
+            }
+            @Override
+            public void onReceivedHttpError(WebView view, WebResourceRequest req, WebResourceResponse resp) {
+                if (req.isForMainFrame() && resp.getStatusCode() >= 400)
+                    mostrarErro("⚠️ O site deu erro (" + resp.getStatusCode() + "). Pode estar fora do ar.");
+            }
+            @Override
+            public void onReceivedError(WebView view, WebResourceRequest req, WebResourceError erro) {
+                if (req.isForMainFrame())
+                    mostrarErro("⚠️ Não consegui abrir a página. Verifique a internet ou se o site está fora do ar.");
+            }
             @Override
             public void onPageFinished(WebView view, String url) {
                 if (view.getTitle() != null && !view.getTitle().isEmpty()) titulo.setText(view.getTitle());
@@ -190,6 +235,19 @@ public class EmissorActivity extends AppCompatActivity {
         web.loadUrl(url != null ? url : INICIO);
     }
 
+    private void mostrarErro(String msg) {
+        avisoTexto.setText(msg);
+        aviso.setVisibility(View.VISIBLE);
+    }
+
+    private void recarregar() {
+        aviso.setVisibility(View.GONE);
+        String u = web.getUrl();
+        // página de erro sem endereço (ex.: falha antes de carregar) → volta ao início
+        if (u == null || u.isEmpty() || u.startsWith("about:") || u.startsWith("data:")) web.loadUrl(INICIO);
+        else web.reload();
+    }
+
     // ---------- Menu ⋮ ----------
     private void menu(View ancora) {
         PopupMenu m = new PopupMenu(this, ancora);
@@ -198,7 +256,7 @@ public class EmissorActivity extends AppCompatActivity {
         m.getMenu().add(0, 3, 2, "Sair do gov.br (apagar login)");
         m.setOnMenuItemClickListener(item -> {
             switch (item.getItemId()) {
-                case 1: web.reload(); break;
+                case 1: recarregar(); break;
                 case 2:
                     prefs.edit().putBoolean("desktop", !prefs.getBoolean("desktop", false)).apply();
                     aplicarModo();
