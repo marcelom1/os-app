@@ -299,12 +299,14 @@ teste('Filtro de privacidade', async () => {
   const casos = [
     ['Malharia Sul Indústria Têxtil Ltda', 'Cliente 1'], ['malharia  sul', 'Cliente 1'], ['Malharia Sulista', 'Malharia Sulista'], ['amalharia sul', 'amalharia sul'],
     ['confeccoes aurora', 'Cliente 2'], ['Joana Pereira', 'Cliente 4'], ['JOANA PEREIRA 12345678909', 'Cliente 4 [dado 1]'], ['Aurora', 'Aurora'],
-    ['cpf 123.456.789-09', 'cpf [dado 1]'], ['12345678909', '[dado 1]'], ['cnpj 11222333000181', '[dado 1]'], ['liga (47) 99911-2233.', 'liga [dado 1].'], ['liga 47 9 9911 2233, ok', 'liga [dado 1], ok'],
+    ['cpf 123.456.789-09', 'cpf [dado 1]'], ['12345678909', '[dado 1]'], ['cnpj 11222333000181', '[dado 1]'], ['liga (47) 99911-2233.', 'liga ([dado 1].'], ['liga 47 9 9911 2233, ok', 'liga [dado 1], ok'],
     ['+55 47 3344-5566', '[dado 1]'], ['a@b.com, sim', '[dado 1], sim'], ['7f3e1c2a-1111-2222-3333-444455556666', '[dado 1]'], ['na Rua das Palmeiras, 450 - Galpão 2', 'na [dado 1]'], ['Rua Nova Trento 120, 3 plotagens', '[dado 1], 3 plotagens'],
     ['Pix: chave-da-gabi', '[dado 1]'], ['CEP 89010-100', 'CEP [dado 1]'],
     ['3 plotagens de 1,90 em 25/12/2026 e 10 em 2026-12-26', '3 plotagens de 1,90 em 25/12/2026 e 10 em 2026-12-26'], ['R$ 1.500,00 e 12.345.678,90, OS 0012, ref CEM009, tam 38 40 42 44', 'R$ 1.500,00 e 12.345.678,90, OS 0012, ref CEM009, tam 38 40 42 44'],
   ];
-  (await f(casos.map(c => c[0]))).forEach(([p, volta], i) => { assert.equal(p, casos[i][1]); if (/^Cliente/.test(p) === false) assert.equal(volta, casos[i][0]); });
+  const r = await f(casos.map(c => c[0]));
+  assert.deepEqual(r.map(x => x[0]), casos.map(c => c[1]));
+  r.forEach(([p, volta], i) => { if (!/^Cliente/.test(p)) assert.equal(volta, casos[i][0]); }); // no aparelho, volta como foi escrito
   await g.fechar();
 });
 teste('Sem chave: criar, editar e gerar PDF continuam iguais, e a IA explica como ativar', async () => {
