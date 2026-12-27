@@ -1,8 +1,9 @@
 import * as S from './store.js';
-import { calcItem, totaisOS, moeda, decimal, valorCampo, dataBR, hojeISO, numeroOS, nomeCliente, num } from './calc.js';
+import { calcItem, totaisOS, contasResumo, historico, itemVazio, camposDoServico, semAcento, moeda, decimal, valorCampo, dataBR, hojeISO, numeroOS, nomeCliente, num } from './calc.js';
 import { gerarPDF, nomeArquivo, compartilharOuBaixar, abrirPDF } from './pdf.js';
 import * as C from './consulta.js';
 import { combobox } from './combo.js';
+import * as IA from './ia.js';
 import { iniciarPrivacidade } from './privacidade.js';
 import { nativo, compartilharArquivo, textoBase64, procurarAtualizacao, instalarAtualizacao, infoApp, ajustarBarras, abrirEmissor, infoBiometria, definirBiometria, compartilharTexto } from './nativo.js';
 
@@ -34,7 +35,6 @@ function fab(href) {
   return `<a class="btn fab" href="${href}" aria-label="Novo">+</a>`;
 }
 const porNome = (a, b) => (a || '').localeCompare(b || '', 'pt-BR', { sensitivity: 'base' });
-const semAcento = s => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 
 // ---------- Alterações não salvas ----------
 let formAlterado = false;
@@ -50,6 +50,7 @@ const rotas = [
   [/^#\/servicos$/, telaServicos],
   [/^#\/servico\/(.+)$/, telaServico],
   [/^#\/resumo$/, telaResumo],
+  [/^#\/ia$/, telaIA],
   [/^#\/ajustes$/, telaAjustes],
 ];
 function rotear() {
@@ -74,7 +75,7 @@ window.addEventListener('hashchange', rotear);
 S.aoMudar(dadosMudaram => {
   atualizarIndicador();
   if (!iniciado || semAcesso || !dadosMudaram || formAlterado) return;
-  if (document.activeElement?.id === 'busca') return; // não atrapalha quem está digitando na busca
+  if (['busca', 'ia-chave'].includes(document.activeElement?.id)) return; // não atrapalha quem está digitando
   if (/^#\/(ordens|clientes|servicos|resumo|ajustes)$/.test(location.hash)) rotearSemConfirmar();
 });
 function rotearSemConfirmar() {
@@ -273,11 +274,71 @@ function telaOrdens() {
   desenhar();
 }
 
-// OS antiga vinda da planilha, só com número/cliente/data (sem serviços)
-function historico(o) { return o.importada && !(o.itens || []).length; }
+// ---------- OS por texto ou voz ----------
+let textoIA = '';          // o que foi falado/escrito na Nova OS e ainda não virou OS (não se perde se a IA falhar)
+let avisosIA = null;       // { id da OS, avisos, dito }: fica fora da OS, porque o Salvar grava o objeto inteiro
+let iaOcupada = false;
 
-function itemVazio() {
-  return { servicoId: '', servicoNome: '', complemento: '', quant: '', faixa: '', valorMetro: '', valorUnit: '', porHora: false };
+function caixaIA() {
+  if (!IA.temChave()) return `<p class="ajuda ia-dica">✨ Dá para montar a OS falando ou escrevendo. <a href="#/ajustes">Ative a IA em Ajustes</a>.</p>`;
+  return `<div class="secao ia-caixa" id="ia-caixa">
+    <h2>✨ Fale ou escreva a OS</h2>
+    <textarea id="ia-texto" rows="2" maxlength="3000" aria-label="Fale ou escreva a OS" placeholder="Ex.: OS para a Malharia Sul, 3 plotagens de 1,90 e 2 horas e meia de modelagem externa">${esc(textoIA)}</textarea>
+    <div class="ia-botoes"><button class="btn sec" id="ia-mic" type="button" aria-label="Falar a OS">🎤</button>
+      <button class="btn" id="ia-montar" type="button">Montar OS</button></div>
+    <div class="ajuda" id="ia-msg" role="status"></div>
+  </div>`;
+}
+function cartaoAvisos(os) {
+  if (avisosIA?.id !== os.id) return '';
+  const lista = avisosIA.avisos.filter(a => a.tipo !== 'cliente' || !os.clienteId); // o cliente já foi escolhido ou cadastrado
+  return `<div class="secao ia-avisos" id="ia-avisos">
+    <b>✨ Preenchido pela IA. Confira:</b>
+    ${lista.length ? `<ul>${lista.map(a => `<li>${IA.textoHTML(a.txt)}</li>`).join('')}</ul>` : ''}
+    <div class="ajuda">Foi dito: “${IA.textoHTML(avisosIA.dito)}”. Nada foi gravado ainda.</div>
+  </div>`;
+}
+// Fala e devolve o texto; os avisos aparecem na tela
+async function falar(botao) {
+  try { return await IA.ouvir(botao); }
+  catch (e) { toast(e.message, 5000); if (e.atualizar) verificarAppAndroid(true); return ''; }
+}
+function ligarCaixaIA(os, preenchida) {
+  const caixa = $('#ia-caixa'); if (!caixa) return;
+  const campo = $('#ia-texto'), msg = $('#ia-msg'), mic = $('#ia-mic'), bt = $('#ia-montar');
+  const pergunta = 'Já há dados preenchidos nesta OS. Substituir pelo que a IA entender?';
+  const dizer = (txt, tipo = '') => { msg.className = 'ajuda ' + tipo; msg.textContent = txt; };
+  async function montar() {
+    const dito = campo.value.trim();
+    if (!dito) { dizer('Fale ou escreva a OS primeiro.', 'aviso'); campo.focus(); return; }
+    if (iaOcupada) { dizer('A IA ainda está terminando o pedido anterior. Tente de novo em instantes.', 'aviso'); return; }
+    if (preenchida() && !confirm(pergunta)) return;
+    const antes = JSON.stringify(os);
+    iaOcupada = true; mic.disabled = bt.disabled = campo.readOnly = true;
+    dizer('🤖 Entendendo…');
+    try {
+      const r = await IA.interpretarOS(dito);
+      if (!caixa.isConnected) return; // saiu da tela: não abre nada por cima (o texto continua guardado)
+      if (JSON.stringify(os) !== antes && !confirm(pergunta)) { dizer('Mantive o que você preencheu.'); return; }
+      avisosIA = { id: r.os.id, avisos: r.avisos, dito };
+      textoIA = '';
+      sessionStorage.setItem('os-rascunho', JSON.stringify(r.os));
+      formAlterado = false;
+      location.hash = '#/ordem/rascunho';
+    } catch (e) { console.warn(e); dizer('Não deu certo: ' + e.message, 'erro'); }
+    finally { iaOcupada = false; mic.disabled = bt.disabled = campo.readOnly = false; }
+  }
+  campo.oninput = () => { textoIA = campo.value; };
+  campo.onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); montar(); } };
+  bt.onclick = montar;
+  mic.onclick = async () => {
+    const t = await falar(mic);
+    if (!t) return;
+    textoIA = [textoIA.trim(), t].filter(Boolean).join(' ');
+    if (!caixa.isConnected) return;
+    campo.value = textoIA;
+    montar();
+  };
 }
 
 function telaOrdem(id) {
@@ -308,12 +369,14 @@ function telaOrdem(id) {
   }
   titulo(nova ? 'Nova OS' : `OS ${numeroOS(os.numero)}`, '#/ordens');
   formAlterado = id.startsWith('duplicar:') || !!rascunho;
+  const emBranco = formAlterado ? '' : JSON.stringify(os);
 
   const clientes = S.listar('clientes').sort((a, b) => porNome(a.razaoSocial, b.razaoSocial));
   const servicos = S.listar('servicos').sort((a, b) => (a.codigo || 0) - (b.codigo || 0));
 
   app.innerHTML = `
   <div class="form">
+    ${nova ? cartaoAvisos(os) + caixaIA() : ''}
     <div class="secao">
       <h2>Dados da OS</h2>
       <div class="grade">
@@ -410,12 +473,7 @@ function telaOrdem(id) {
     $$('#itens .item').forEach(el => {
       const i = Number(el.dataset.i);
       const definirServico = (s, nomeAvulso = '') => {
-        const it = os.itens[i];
-        it.servicoId = s?.id || '';
-        it.servicoNome = s?.descricao || nomeAvulso;
-        it.valorMetro = s?.valorMetro ?? '';
-        it.valorUnit = s?.valorUnit ?? '';
-        it.porHora = !!s?.porHora;
+        Object.assign(os.itens[i], camposDoServico(s, nomeAvulso));
         marcar(); desenharItens(); desenharTotais();
         $(`#itens .item[data-i="${i}"] .i-comp`)?.focus(); // próximo passo: complemento
       };
@@ -452,6 +510,7 @@ function telaOrdem(id) {
       <div class="linha grande"><span>Total</span><span>${moeda(t.total)}</span></div>`;
   }
   desenharItens(); desenharTotais();
+  ligarCaixaIA(os, () => JSON.stringify(os) !== emBranco);
 
   $('#add-item').onclick = () => {
     os.itens.push(itemVazio()); marcar(); desenharItens(); desenharTotais();
@@ -499,7 +558,8 @@ function telaOrdem(id) {
     S.gravar('ordens', limpo);
     formAlterado = false;
     if (nova) { hashAtual = `#/ordem/${os.id}`; history.replaceState(null, '', hashAtual); titulo(`OS ${numeroOS(os.numero)}`, '#/ordens'); }
-   
+    if (avisosIA?.id === os.id) avisosIA = null;
+    $('#ia-caixa')?.remove(); $('#ia-avisos')?.remove(); $('.ia-dica')?.remove(); // já gravada: não é mais uma OS nova
     return true;
   }
   $('#salvar').onclick = () => { if (validarESalvar()) { toast('OS salva ✔'); location.hash = '#/ordens'; } };
@@ -796,39 +856,22 @@ function telaServico(id) {
 let mesResumo = hojeISO().slice(0, 7);
 function telaResumo() {
   titulo('Resumo'); abaAtiva('resumo');
-  const ordens = S.listar('ordens');
-  const ano = mesResumo.slice(0, 4);
-  const doMes = ordens.filter(o => (o.data || '').startsWith(mesResumo));
-  const total = l => l.reduce((s, o) => s + totaisOS(o).total, 0);
-  const recebidoMes = ordens.filter(o => o.pago && (o.dataPagamento || o.data || '').startsWith(mesResumo));
-  const aReceber = ordens.filter(o => !o.pago && !historico(o));
-  // Para faturamento/MEI vale a data de emissão da nota (quando tem nota); senão, a data da OS
-  const dataF = o => (o.notaFiscal && o.dataNF) || o.data || '';
-  const doAno = ordens.filter(o => dataF(o).startsWith(ano));
-  const doMesF = ordens.filter(o => dataF(o).startsWith(mesResumo));
-  const limite = num(S.empresa().limiteMei) || 81000;
-  const comNota = l => l.filter(o => o.notaFiscal);
-  const semNota = l => l.filter(o => !o.notaFiscal);
-  // Para o limite do MEI contam só as OS com nota fiscal (decisão da Gabi)
-  const faturadoNF = total(comNota(doAno));
-  const pct = Math.min(100, (faturadoNF / limite) * 100);
-  const pctTot = (total(doAno) / limite) * 100;
+  const c = contasResumo(S.listar('ordens'), mesResumo, S.empresa().limiteMei);
+  const { ano, limite } = c;
+  const pct = Math.min(100, (c.anoComNota / limite) * 100);
+  const pctTot = (c.anoTotal / limite) * 100;
   const pctSem = Math.max(0, Math.min(100, pctTot) - pct);
-
-  const meses = Array.from({ length: 12 }, (_, i) => `${ano}-${String(i + 1).padStart(2, '0')}`)
-    .map(m => { const l = doAno.filter(o => dataF(o).startsWith(m)); return { m, com: total(comNota(l)), sem: total(semNota(l)) }; })
-    .filter(x => x.com || x.sem || x.m === mesResumo);
-  const porCliente = {};
-  for (const o of doMes) porCliente[o.clienteId] = (porCliente[o.clienteId] || 0) + totaisOS(o).total;
-  const ranking = Object.entries(porCliente).sort((a, b) => b[1] - a[1]);
+  const meses = c.meses.filter(x => x.com || x.sem || x.m === mesResumo);
 
   app.innerHTML = `
     <div class="barra"><input type="month" id="mes" value="${mesResumo}" style="max-width:200px"></div>
+    <a class="card ia-cartao" href="#/ia"><div class="linha"><b>🤖 Perguntar para a IA</b><span>›</span></div>
+      <div class="sub">Como foi o mês, quem está devendo, limite do MEI…</div></a>
     <div class="kpis">
-      <div class="kpi"><div class="rot">OS no mês</div><div class="val">${doMes.length}</div></div>
-      <div class="kpi"><div class="rot">Total das OS do mês</div><div class="val">${moeda(total(doMes))}</div></div>
-      <div class="kpi"><div class="rot">Recebido no mês</div><div class="val">${moeda(total(recebidoMes))}</div></div>
-      <div class="kpi"><div class="rot">A receber (todas)</div><div class="val" style="color:var(--alerta)">${moeda(total(aReceber))}</div></div>
+      <div class="kpi"><div class="rot">OS no mês</div><div class="val">${c.quantidade}</div></div>
+      <div class="kpi"><div class="rot">Total das OS do mês</div><div class="val">${moeda(c.total)}</div></div>
+      <div class="kpi"><div class="rot">Recebido no mês</div><div class="val">${moeda(c.recebido)}</div></div>
+      <div class="kpi"><div class="rot">A receber (todas)</div><div class="val" style="color:var(--alerta)">${moeda(c.totalAReceber)}</div></div>
     </div>
     <div class="secao" style="margin-bottom:14px">
       <h2>Faturamento ${ano} × limite do MEI</h2>
@@ -836,37 +879,120 @@ function telaResumo() {
         <div class="b-nf" style="width:${pct}%"></div><div class="b-sem" style="width:${pctSem}%"></div>
       </div>
       <div class="mei-leg">
-        <div><span class="pt nf"></span>Com nota <b>${moeda(faturadoNF)}</b> <span class="sub">(${pct.toFixed(0)}%)</span></div>
-        <div><span class="pt sem"></span>Com e sem nota <b>${moeda(total(doAno))}</b> <span class="sub">(${pctTot.toFixed(0)}%)</span></div>
-        <div class="sub">Limite: ${moeda(limite)} · falta ${moeda(Math.max(0, limite - faturadoNF))} contando só com nota, ${moeda(Math.max(0, limite - total(doAno)))} contando tudo</div>
+        <div><span class="pt nf"></span>Com nota <b>${moeda(c.anoComNota)}</b> <span class="sub">(${pct.toFixed(0)}%)</span></div>
+        <div><span class="pt sem"></span>Com e sem nota <b>${moeda(c.anoTotal)}</b> <span class="sub">(${pctTot.toFixed(0)}%)</span></div>
+        <div class="sub">Limite: ${moeda(limite)} · falta ${moeda(Math.max(0, limite - c.anoComNota))} contando só com nota, ${moeda(Math.max(0, limite - c.anoTotal))} contando tudo</div>
       </div>
     </div>
     <div class="secao" style="margin-bottom:14px">
       <h2>Com nota × sem nota</h2>
       <div class="nf-resumo">
         <div><span class="rot">No mês</span>
-          <div class="nf-l"><span>🧾 Com nota</span><b>${moeda(total(comNota(doMesF)))}</b></div>
-          <div class="nf-l"><span>Sem nota</span><b>${moeda(total(semNota(doMesF)))}</b></div></div>
+          <div class="nf-l"><span>🧾 Com nota</span><b>${moeda(c.mesComNota)}</b></div>
+          <div class="nf-l"><span>Sem nota</span><b>${moeda(c.mesSemNota)}</b></div></div>
         <div><span class="rot">Em ${ano}</span>
-          <div class="nf-l"><span>🧾 Com nota</span><b>${moeda(total(comNota(doAno)))}</b></div>
-          <div class="nf-l"><span>Sem nota</span><b>${moeda(total(semNota(doAno)))}</b></div></div>
+          <div class="nf-l"><span>🧾 Com nota</span><b>${moeda(c.anoComNota)}</b></div>
+          <div class="nf-l"><span>Sem nota</span><b>${moeda(c.anoSemNota)}</b></div></div>
       </div>
       <details class="nf-meses" ${telaLarga.matches ? 'open' : ''}><summary>Mês a mês em ${ano} (para o relatório mensal do MEI)</summary>
         <div class="nf-tab">
           <div class="nf-tr th"><span>Mês</span><span>Com nota</span><span>Sem nota</span><span>Total</span></div>
           ${meses.map(x => `<div class="nf-tr ${x.m === mesResumo ? 'atual' : ''}"><span>${nomeMes(x.m)}</span><span>${moeda(x.com)}</span><span>${moeda(x.sem)}</span><b>${moeda(x.com + x.sem)}</b></div>`).join('')}
-          <div class="nf-tr tot"><span>Total</span><span>${moeda(total(comNota(doAno)))}</span><span>${moeda(total(semNota(doAno)))}</span><b>${moeda(total(doAno))}</b></div>
+          <div class="nf-tr tot"><span>Total</span><span>${moeda(c.anoComNota)}</span><span>${moeda(c.anoSemNota)}</span><b>${moeda(c.anoTotal)}</b></div>
         </div>
         <div class="ajuda">OS com nota contam pela data de emissão da nota; sem nota, pela data da OS. Marque "Com nota" na OS quando emitir a nota fiscal.</div>
       </details>
     </div>
     <div class="secao"><h2>Por cliente no mês</h2>
-      ${ranking.length ? ranking.map(([cid, v]) => {
-        const c = S.obter('clientes', cid);
-        return `<div class="linha" style="display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px solid var(--borda)"><span>${esc(c ? (c.nomeFantasia || c.razaoSocial) : 'Sem cliente')}</span><b>${moeda(v)}</b></div>`;
+      ${c.porCliente.length ? c.porCliente.map(([cid, v]) => {
+        const cli = S.obter('clientes', cid);
+        return `<div class="linha" style="display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px solid var(--borda)"><span>${esc(cli ? (cli.nomeFantasia || cli.razaoSocial) : 'Sem cliente')}</span><b>${moeda(v)}</b></div>`;
       }).join('') : '<div class="sub">Nenhuma OS neste mês.</div>'}
     </div>`;
   $('#mes').onchange = e => { mesResumo = e.target.value || hojeISO().slice(0, 7); telaResumo(); };
+}
+
+// ================= PERGUNTAR PARA A IA =================
+// { de: 'eu' | 'ia', txt (já protegido, é o que vai para a IA), dito, espera, erro, status, usou }. Some ao fechar o app.
+let conversa = [];
+let filtroIA = null;
+let perguntaIA = '';
+const aguardandoIA = () => conversa.some(m => m.espera);
+
+function telaIA() {
+  titulo('Perguntar para a IA', '#/resumo'); abaAtiva('resumo');
+  if (!IA.temChave()) {
+    app.innerHTML = `<div class="secao">
+      <h2>🤖 Perguntar para a IA</h2>
+      <p class="ajuda">Aqui você pergunta sobre as ordens (“Como foi o mês?”, “Quem está me devendo?”) e a IA consulta os dados do app para responder.</p>
+      <p class="ajuda">Para ativar, cadastre neste aparelho uma chave grátis do Gemini (Google). O passo a passo está em Ajustes → 🤖 IA.</p>
+      <a class="btn" href="#/ajustes" style="display:inline-block">Ativar em Ajustes</a>
+    </div>`;
+    return;
+  }
+  app.innerHTML = `
+    <div class="chips" id="ia-prontas">${IA.PERGUNTAS.map(p => `<button class="chip" type="button">${p}</button>`).join('')}</div>
+    <div id="ia-conversa" aria-live="polite"></div>
+    <div class="secao ia-caixa">
+      <textarea id="ia-pergunta" rows="2" maxlength="3000" aria-label="Pergunta" placeholder="Ex.: quanto fiz de plotagem em março?">${esc(perguntaIA)}</textarea>
+      <div class="ia-botoes"><button class="btn sec" id="ia-mic" type="button" aria-label="Falar a pergunta">🎤</button>
+        <button class="btn" id="ia-perguntar" type="button">Perguntar</button></div>
+    </div>
+    <p class="ajuda">A IA só consulta: não altera nem exclui nada. Os clientes vão como “Cliente” + código, sem nome, documento ou contato. Ela pode errar: confira o que for importante.</p>`;
+  const campo = $('#ia-pergunta'), mic = $('#ia-mic');
+  campo.oninput = () => { perguntaIA = campo.value; };
+  campo.onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); perguntar(); } };
+  $('#ia-perguntar').onclick = () => perguntar();
+  mic.onclick = async () => {
+    const t = await falar(mic);
+    if (!t) return;
+    perguntaIA = [perguntaIA.trim(), t].filter(Boolean).join(' ');
+    const c = $('#ia-pergunta'); if (c) { c.value = perguntaIA; c.focus(); }
+  };
+  $$('#ia-prontas .chip').forEach(b => b.onclick = () => {
+    if (aguardandoIA()) return;
+    conversa = []; filtroIA = null; // pergunta pronta = assunto novo
+    perguntar(b.textContent);
+  });
+  desenharConversa(false);
+}
+
+function desenharConversa(rolar = true) {
+  const el = $('#ia-conversa'); if (!el) return;
+  el.innerHTML = conversa.map(m => m.de === 'eu' ? `<div class="msg eu">${IA.textoHTML(m.dito)}</div>`
+    : `<div class="msg ia">${m.espera ? `🤖 ${esc(filtroIA.paraTela(m.status || 'Pensando…'))}`
+      : m.erro ? `<span class="txt-erro">${esc(m.erro)}</span>`
+      : IA.respostaHTML(m.txt, filtroIA) + (m.usou.length ? `<div class="ajuda consultou">🔎 A IA consultou: ${esc(filtroIA.paraTela(m.usou.join('; ')))}</div>` : '')}</div>`).join('')
+    + (conversa.length && !aguardandoIA() ? '<button class="ia-limpar" type="button" id="ia-limpar">🗑️ Limpar conversa</button>' : '');
+  const lp = $('#ia-limpar'); if (lp) lp.onclick = () => { conversa = []; filtroIA = null; desenharConversa(); };
+  $$('#ia-prontas .chip, #ia-perguntar').forEach(b => { b.disabled = aguardandoIA(); });
+  if (rolar) $$('.msg.eu', el).at(-1)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+}
+
+async function perguntar(pronta) {
+  const q = (pronta || perguntaIA).trim();
+  if (!q) { toast('Escreva uma pergunta.'); return; }
+  if (aguardandoIA()) return;
+  if (!pronta) { perguntaIA = ''; const c = $('#ia-pergunta'); if (c) c.value = ''; }
+  // O cadastro pode ter mudado desde a última pergunta: protege tudo de novo com os clientes de agora
+  const filtro = filtroIA = IA.criarFiltro(filtroIA);
+  const historia = [...conversa.filter(m => !m.erro), { de: 'eu', dito: q }];
+  for (const m of historia) if (m.de === 'eu') m.txt = filtro.proteger(m.dito);
+  const vez = { de: 'ia', espera: true, usou: [] };
+  conversa.push(historia.at(-1), vez);
+  desenharConversa();
+  try {
+    vez.txt = await IA.responder(historia, filtro, {
+      aoConsultar: r => { if (!vez.usou.includes(r)) vez.usou.push(r); vez.status = `Consultando ${r}…`; desenharConversa(false); },
+      aoIniciar: () => { vez.usou = []; vez.status = ''; },
+    });
+  } catch (e) {
+    console.warn(e);
+    vez.erro = 'Não deu certo: ' + e.message;
+    if (!pronta && !perguntaIA && conversa.includes(vez)) { perguntaIA = q; const c = $('#ia-pergunta'); if (c) c.value = q; } // para tentar de novo
+  }
+  vez.espera = false;
+  desenharConversa(false);
 }
 
 // ================= AJUSTES =================
@@ -974,6 +1100,24 @@ function telaAjustes() {
       <div class="ajuda" id="emissor-msg"></div>
     </div>` : ''}
 
+    <div class="secao" id="ia-ajustes">
+      <h2>🤖 IA</h2>
+      <p class="ajuda">Com uma chave grátis do Gemini (Google) dá para montar a OS falando ou escrevendo e perguntar sobre as ordens (em Resumo). Sem chave, o app funciona normalmente.</p>
+      <p class="ajuda"><b>Como pegar a chave:</b> abra <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a>, entre com a conta Google, toque em “Criar chave de API”, copie e cole aqui.</p>
+      <div class="campo"><label for="ia-chave">Chave do Gemini</label>
+        <input id="ia-chave" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Cole a chave aqui"></div>
+      <div class="acoes">
+        <button class="btn" id="ia-salvar" type="button">Salvar</button>
+        <button class="btn sec" id="ia-testar" type="button">Testar</button>
+        <button class="btn perigo" id="ia-apagar" type="button">Apagar</button>
+      </div>
+      <div class="ajuda" id="ia-status" role="status" style="margin-top:8px"></div>
+      <p class="ajuda"><b>O que é enviado ao Google:</b> o que você escrever ou falar, os serviços e preços do cadastro e, quando a IA consultar, os serviços das OS (com complemento e observações), quantidades, valores, datas e situação.
+      <b>O que não é:</b> nome, CNPJ/CPF, endereço, telefone e e-mail dos clientes cadastrados (vão como “Cliente” + código), anotações internas, Pix e os seus dados.
+      Um nome escrito pela metade, ou de quem não está no cadastro, vai como foi escrito.</p>
+      <p class="ajuda">No plano grátis, o Google pode usar o que é enviado para melhorar os produtos dele. A chave fica só neste aparelho: não vai para a nuvem nem para o backup.</p>
+    </div>
+
     <div class="secao">
       <h2>Conta</h2>
       <div style="display:flex;gap:12px;align-items:center;margin-bottom:12px">
@@ -1041,6 +1185,7 @@ function telaAjustes() {
     emp.limiteMei = num($('#e-limite').value) || 81000;
     salvarEmpresa(emp); toast('Dados salvos ✔');
   };
+  ligarAjustesIA();
   ligarAtualizacao();
   const be = $('#abrir-emissor');
   if (be) be.onclick = () => abrirEmissor().catch(() => {
@@ -1067,6 +1212,34 @@ function telaAjustes() {
     a.href = URL.createObjectURL(blob); a.download = `backup-os-${hojeISO()}.json`; a.click();
   };
   $('#b-importar').onchange = e => importarArquivo(e.target.files[0]);
+}
+
+function ligarAjustesIA() {
+  const campo = $('#ia-chave'), st = $('#ia-status');
+  const dizer = (t, tipo = '') => { st.className = 'ajuda ' + tipo; st.textContent = t; };
+  const mostrar = () => {
+    dizer(IA.temChave() ? `✔ Chave salva neste aparelho (termina em ${IA.fimDaChave()}).` : 'Nenhuma chave neste aparelho.', IA.temChave() ? 'ok' : '');
+    $('#ia-testar').disabled = false; $('#ia-apagar').hidden = !IA.temChave();
+  };
+  const salvar = () => {
+    if (!campo.value.trim()) { dizer(IA.temChave() ? 'Cole a chave nova para trocar a atual.' : 'Cole a chave primeiro.', 'aviso'); return false; }
+    try { IA.salvarChave(campo.value); campo.value = ''; mostrar(); return true; }
+    catch (e) { dizer(e.message, 'erro'); return false; }
+  };
+  $('#ia-salvar').onclick = () => { if (salvar()) toast('Chave salva neste aparelho ✔'); };
+  $('#ia-testar').onclick = async () => {
+    if ((campo.value.trim() || !IA.temChave()) && !salvar()) return;
+    const bt = $('#ia-testar'); bt.disabled = true;
+    dizer('Testando…');
+    try { await IA.testarChave(); dizer('✔ Funcionando! A IA respondeu.', 'ok'); }
+    catch (e) { dizer(e.message, 'erro'); }
+    finally { bt.disabled = false; }
+  };
+  $('#ia-apagar').onclick = () => {
+    if (!confirm('Apagar a chave do Gemini deste aparelho?')) return;
+    IA.apagarChave(); campo.value = ''; mostrar(); toast('Chave apagada');
+  };
+  mostrar();
 }
 
 async function importarArquivo(f) {
@@ -1210,7 +1383,7 @@ S.aoErro(e => {
 
 // ================= INÍCIO =================
 const LINK_WEB = 'https://marcelom1.github.io/os-app/';
-const VERSAO_APP = '23';
+const VERSAO_APP = '24';
 if ('serviceWorker' in navigator) {
   // Procura versão nova ao abrir e sempre que o app volta para a tela
   navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(reg => {
@@ -1220,11 +1393,14 @@ if ('serviceWorker' in navigator) {
   let recarregando = false;
   const recarregarSePuder = () => {
     if (recarregando) return;
-    if (formAlterado) { toast('Há uma versão nova do app — ela entra na próxima vez que você abrir.', 4000); return; }
+    if (formAlterado || usandoIA()) { toast('Há uma versão nova do app — ela entra na próxima vez que você abrir.', 4000); return; }
     recarregando = true; location.reload();
   };
   if (navigator.serviceWorker.controller) navigator.serviceWorker.addEventListener('controllerchange', recarregarSePuder);
 }
+
+// Voltar da janela de voz também conta como "voltar para o app": não recarrega no meio da fala, do texto ou da conversa
+const usandoIA = () => !!(iaOcupada || IA.ouvindo() || textoIA.trim() || perguntaIA.trim() || aguardandoIA() || (conversa.length && location.hash === '#/ia'));
 
 let iniciado = false;
 S.aoMudar(() => {
@@ -1245,6 +1421,7 @@ if (!S.configurado()) {
   telaMensagem('<p class="ajuda">Carregando...</p>');
   S.aoLogin(u => {
     iniciado = false; semAcesso = false;
+    conversa = []; filtroIA = null; perguntaIA = textoIA = ''; avisosIA = null;
     if (!u) { telaLogin(); return; }
     telaMensagem('<p class="ajuda">Carregando dados...</p>');
     S.escutar();

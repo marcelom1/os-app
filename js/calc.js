@@ -71,3 +71,55 @@ export function nomeCliente(c) {
     ? `${c.razaoSocial} (${c.nomeFantasia})`
     : (c.razaoSocial || c.nomeFantasia || '');
 }
+
+export const semAcento = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+
+// ---------- Itens da OS ----------
+export function itemVazio() {
+  return { servicoId: '', servicoNome: '', complemento: '', quant: '', faixa: '', valorMetro: '', valorUnit: '', porHora: false };
+}
+// O que o item recebe do cadastro ao escolher o serviço (sem serviço = avulso, só com o nome)
+export function camposDoServico(s, nomeAvulso = '') {
+  return {
+    servicoId: s?.id || '',
+    servicoNome: s?.descricao || nomeAvulso,
+    valorMetro: s?.valorMetro ?? '',
+    valorUnit: s?.valorUnit ?? '',
+    porHora: !!s?.porHora,
+  };
+}
+// OS antiga vinda da planilha, só com número/cliente/data (sem serviços)
+export function historico(o) { return o.importada && !(o.itens || []).length; }
+
+// ---------- Contas da tela Resumo (as mesmas que a IA consulta) ----------
+// Para faturamento/MEI vale a data de emissão da nota (quando tem nota); senão, a data da OS
+export const dataFaturamento = o => (o.notaFiscal && o.dataNF) || o.data || '';
+
+export function contasResumo(ordens, mes, limiteMei) {
+  const ano = mes.slice(0, 4);
+  const total = l => l.reduce((s, o) => s + totaisOS(o).total, 0);
+  const comNota = l => l.filter(o => o.notaFiscal);
+  const semNota = l => l.filter(o => !o.notaFiscal);
+  const doMes = ordens.filter(o => (o.data || '').startsWith(mes));
+  const recebidas = ordens.filter(o => o.pago && (o.dataPagamento || o.data || '').startsWith(mes));
+  const aReceber = ordens.filter(o => !o.pago && !historico(o));
+  const doAno = ordens.filter(o => dataFaturamento(o).startsWith(ano));
+  const doMesF = ordens.filter(o => dataFaturamento(o).startsWith(mes));
+  const porCliente = {};
+  for (const o of doMes) porCliente[o.clienteId] = (porCliente[o.clienteId] || 0) + totaisOS(o).total;
+  return {
+    ano, limite: num(limiteMei) || 81000,
+    // pela data da OS
+    quantidade: doMes.length, total: total(doMes), porCliente: Object.entries(porCliente).sort((a, b) => b[1] - a[1]),
+    // pela data do pagamento
+    recebido: total(recebidas),
+    aReceber, totalAReceber: total(aReceber),
+    // pela data de faturamento. Para o limite do MEI contam só as OS com nota fiscal (decisão da Gabi)
+    mesComNota: total(comNota(doMesF)), mesSemNota: total(semNota(doMesF)),
+    anoComNota: total(comNota(doAno)), anoSemNota: total(semNota(doAno)), anoTotal: total(doAno),
+    meses: Array.from({ length: 12 }, (_, i) => `${ano}-${String(i + 1).padStart(2, '0')}`).map(m => {
+      const l = doAno.filter(o => dataFaturamento(o).startsWith(m));
+      return { m, com: total(comNota(l)), sem: total(semNota(l)) };
+    }),
+  };
+}

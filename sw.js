@@ -1,9 +1,9 @@
 // Guarda os arquivos do app para funcionar sem internet.
 // Ao publicar uma versão nova, aumente o número abaixo (e VERSAO_APP em js/app.js).
-const VERSAO = 'os-v23';
+const VERSAO = 'os-v24';
 const ARQUIVOS = [
   './', 'index.html', 'css/app.css', 'manifest.webmanifest',
-  'js/app.js', 'js/store.js', 'js/firebase-config.js', 'js/calc.js', 'js/pdf.js', 'js/consulta.js', 'js/combo.js', 'js/privacidade.js', 'js/nativo.js',
+  'js/app.js', 'js/store.js', 'js/firebase-config.js', 'js/calc.js', 'js/pdf.js', 'js/consulta.js', 'js/combo.js', 'js/privacidade.js', 'js/nativo.js', 'js/ia.js',
   'vendor/firebase.js', 'vendor/jspdf.umd.min.js', 'vendor/jspdf.plugin.autotable.min.js',
   'icons/icon-192.png', 'icons/icon-512.png',
 ];

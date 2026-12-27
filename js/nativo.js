@@ -73,3 +73,16 @@ export async function compartilharTexto(titulo, texto, url) {
   try { await chamar('Share', 'share', { title: titulo, text: texto, url, dialogTitle: titulo }); }
   catch (e) { if (!/cancel/i.test(String(e?.message || e))) throw e; }
 }
+
+// ---------- Voz (janela de voz do próprio celular) ----------
+export async function ouvirNativo() {
+  const atualizar = () => Object.assign(new Error('Para falar, atualize o app Android (aviso verde em Ordens ou Ajustes). Por enquanto, use o microfone do teclado.'), { atualizar: true });
+  const plugins = window.Capacitor.PluginHeaders;
+  if (Array.isArray(plugins) && !plugins.some(p => p.name === 'Voz')) throw atualizar();
+  try { return String((await chamar('Voz', 'ouvir'))?.texto || '').trim(); }
+  catch (e) {
+    if (/unable to find plugin|not implemented/i.test(String(e?.message || e))) throw atualizar();
+    if (e?.code === 'SEM_VOZ') throw new Error('Este celular não tem reconhecimento de voz. Use o microfone do teclado.');
+    throw new Error('Não consegui abrir a voz do celular. Use o microfone do teclado.');
+  }
+}
