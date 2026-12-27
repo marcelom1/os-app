@@ -42,6 +42,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(EmissorPlugin.class);
         registerPlugin(BiometriaPlugin.class);
         registerPlugin(VozPlugin.class);
+        registerPlugin(CopiadoPlugin.class);
         super.onCreate(savedInstanceState);
         EdgeToEdge.enable(this);
         criarCapa();

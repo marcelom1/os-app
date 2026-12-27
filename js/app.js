@@ -5,7 +5,7 @@ import * as C from './consulta.js';
 import { combobox } from './combo.js';
 import * as IA from './ia.js';
 import { iniciarPrivacidade } from './privacidade.js';
-import { nativo, compartilharArquivo, textoBase64, procurarAtualizacao, instalarAtualizacao, infoApp, ajustarBarras, abrirEmissor, infoBiometria, definirBiometria, compartilharTexto } from './nativo.js';
+import { nativo, compartilharArquivo, textoBase64, procurarAtualizacao, instalarAtualizacao, infoApp, ajustarBarras, abrirEmissor, infoBiometria, definirBiometria, compartilharTexto, lerCopiado } from './nativo.js';
 
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
@@ -74,7 +74,7 @@ window.addEventListener('hashchange', rotear);
 // Re-renderiza listas quando chegam dados da sincronização (não mexe em formulários abertos)
 S.aoMudar(dadosMudaram => {
   atualizarIndicador();
-  if (!iniciado || semAcesso || !dadosMudaram || formAlterado) return;
+  if (!iniciado || semAcesso || !dadosMudaram || formAlterado || ativandoIA) return;
   if (['busca', 'ia-chave'].includes(document.activeElement?.id)) return; // não atrapalha quem está digitando
   if (/^#\/(ordens|clientes|servicos|resumo|ajustes)$/.test(location.hash)) rotearSemConfirmar();
 });
@@ -280,7 +280,7 @@ let avisosIA = null;       // { id da OS, avisos, dito }: fica fora da OS, porqu
 let iaOcupada = false;
 
 function caixaIA() {
-  if (!IA.temChave()) return `<p class="ajuda ia-dica">✨ Dá para montar a OS falando ou escrevendo. <a href="#/ajustes">Ative a IA em Ajustes</a>.</p>`;
+  if (!IA.temChave()) return `<p class="ajuda ia-dica">✨ Dá para montar a OS falando ou escrevendo. <a href="#/ia">Ativar a IA</a>.</p>`;
   return `<div class="secao ia-caixa" id="ia-caixa">
     <h2>✨ Fale ou escreva a OS</h2>
     <textarea id="ia-texto" rows="2" maxlength="3000" aria-label="Fale ou escreva a OS" placeholder="Ex.: OS para a Malharia Sul, 3 plotagens de 1,90 e 2 horas e meia de modelagem externa">${esc(textoIA)}</textarea>
@@ -925,9 +925,10 @@ function telaIA() {
     app.innerHTML = `<div class="secao">
       <h2>🤖 Perguntar para a IA</h2>
       <p class="ajuda">Aqui você pergunta sobre as ordens (“Como foi o mês?”, “Quem está me devendo?”) e a IA consulta os dados do app para responder.</p>
-      <p class="ajuda">Para ativar, cadastre neste aparelho uma chave grátis do Gemini (Google). O passo a passo está em Ajustes → 🤖 IA.</p>
-      <a class="btn" href="#/ajustes" style="display:inline-block">Ativar em Ajustes</a>
+      <div id="ia-painel"></div>
+      ${AVISO_IA}
     </div>`;
+    painelChave(telaIA);
     return;
   }
   app.innerHTML = `
@@ -1102,20 +1103,9 @@ function telaAjustes() {
 
     <div class="secao" id="ia-ajustes">
       <h2>🤖 IA</h2>
-      <p class="ajuda">Com uma chave grátis do Gemini (Google) dá para montar a OS falando ou escrevendo e perguntar sobre as ordens (em Resumo). Sem chave, o app funciona normalmente.</p>
-      <p class="ajuda"><b>Como pegar a chave:</b> abra <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a>, entre com a conta Google, toque em “Criar chave de API”, copie e cole aqui.</p>
-      <div class="campo"><label for="ia-chave">Chave do Gemini</label>
-        <input id="ia-chave" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Cole a chave aqui"></div>
-      <div class="acoes">
-        <button class="btn" id="ia-salvar" type="button">Salvar</button>
-        <button class="btn sec" id="ia-testar" type="button">Testar</button>
-        <button class="btn perigo" id="ia-apagar" type="button">Apagar</button>
-      </div>
-      <div class="ajuda" id="ia-status" role="status" style="margin-top:8px"></div>
-      <p class="ajuda"><b>O que é enviado ao Google:</b> o que você escrever ou falar, os serviços e preços do cadastro e, quando a IA consultar, os serviços das OS (com complemento e observações), quantidades, valores, datas e situação.
-      <b>O que não é:</b> nome, CNPJ/CPF, endereço, telefone e e-mail dos clientes cadastrados (vão como “Cliente” + código), anotações internas, Pix e os seus dados.
-      Um nome escrito pela metade, ou de quem não está no cadastro, vai como foi escrito.</p>
-      <p class="ajuda">No plano grátis, o Google pode usar o que é enviado para melhorar os produtos dele. A chave fica só neste aparelho: não vai para a nuvem nem para o backup.</p>
+      <p class="ajuda">Monte a OS falando ou escrevendo e pergunte sobre as ordens (em Resumo). Sem a chave, o app funciona normalmente.</p>
+      <div id="ia-painel"></div>
+      ${AVISO_IA}
     </div>
 
     <div class="secao">
@@ -1185,7 +1175,7 @@ function telaAjustes() {
     emp.limiteMei = num($('#e-limite').value) || 81000;
     salvarEmpresa(emp); toast('Dados salvos ✔');
   };
-  ligarAjustesIA();
+  painelChave(painelChave);
   ligarAtualizacao();
   const be = $('#abrir-emissor');
   if (be) be.onclick = () => abrirEmissor().catch(() => {
@@ -1214,32 +1204,68 @@ function telaAjustes() {
   $('#b-importar').onchange = e => importarArquivo(e.target.files[0]);
 }
 
-function ligarAjustesIA() {
-  const campo = $('#ia-chave'), st = $('#ia-status');
-  const dizer = (t, tipo = '') => { st.className = 'ajuda ' + tipo; st.textContent = t; };
-  const mostrar = () => {
-    dizer(IA.temChave() ? `✔ Chave salva neste aparelho (termina em ${IA.fimDaChave()}).` : 'Nenhuma chave neste aparelho.', IA.temChave() ? 'ok' : '');
-    $('#ia-testar').disabled = false; $('#ia-apagar').hidden = !IA.temChave();
+const AVISO_IA = `<p class="ajuda"><b>O que é enviado ao Google:</b> o que você escrever ou falar, os serviços e preços do cadastro e, quando a IA consultar, os serviços das OS (com complemento e observações), quantidades, valores, datas e situação.
+      <b>O que não é:</b> nome, CNPJ/CPF, endereço, telefone e e-mail dos clientes cadastrados (vão como “Cliente” + código), anotações internas, Pix e os seus dados.
+      Um nome escrito pela metade, ou de quem não está no cadastro, vai como foi escrito.</p>
+      <p class="ajuda">No plano grátis, o Google pode usar o que é enviado para melhorar os produtos dele. A chave fica só neste aparelho: não vai para a nuvem nem para o backup.</p>`;
+
+// Criar e colar a chave da IA: usado em Ajustes e na tela de perguntas
+let ativandoIA = false;
+function painelChave(aoAtivar, recado = '') {
+  const el = $('#ia-painel'); if (!el) return;
+  const tem = IA.temChave();
+  el.innerHTML = `
+    ${tem ? '' : `<ol class="ia-passos">
+      <li><b>Crie a chave no site do Google.</b> É grátis e só precisa fazer uma vez em cada aparelho. Entre com a conta Google, toque em “Criar chave de API” (ou “Create API key”) e depois em copiar.
+        <a class="btn" id="ia-criar" href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">🔑 Criar chave grátis</a></li>
+      <li><b>Volte aqui e cole.</b> O app salva e testa sozinho.
+        <button class="btn sec" id="ia-colar" type="button">📋 Colar e ativar</button></li>
+    </ol>`}
+    <div class="ajuda" id="ia-status" role="status"></div>
+    ${tem ? `<div class="acoes" style="margin:10px 0">
+      <button class="btn sec" id="ia-testar" type="button">Testar</button>
+      <button class="btn perigo" id="ia-apagar" type="button">Apagar</button></div>` : ''}
+    <details class="ia-mao" id="ia-mao"><summary>${tem ? 'Trocar a chave' : 'Colar à mão'}</summary>
+      <div class="campo"><label for="ia-chave">Chave do Gemini</label>
+        <input id="ia-chave" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Segure o dedo aqui e toque em Colar"></div>
+      <button class="btn sec" id="ia-salvar" type="button">Salvar e testar</button></details>`;
+  const campo = $('#ia-chave'), botoes = $$('button', el);
+  const dizer = (t, tipo = '') => { const st = $('#ia-status'); if (st) { st.className = 'ajuda ' + tipo; st.textContent = t; } };
+  const ocupar = v => { ativandoIA = v; botoes.forEach(b => { b.disabled = v; }); };
+  dizer(recado || (tem ? `✔ Chave salva neste aparelho (termina em ${IA.fimDaChave()}).` : ''), tem ? 'ok' : '');
+
+  async function ativar(chave) {
+    if (ativandoIA) return;
+    ocupar(true); dizer('Testando a chave…');
+    try { await IA.ativarChave(chave); toast('IA ativada ✔'); }
+    catch (e) { if (!e.salva) { dizer(e.message, 'erro'); return; } toast(e.message, 6000); }
+    finally { ocupar(false); }
+    if (el.isConnected) aoAtivar(aoAtivar);
+  }
+  const digitada = () => { if (campo.value.trim()) ativar(campo.value); else dizer('Cole a chave primeiro.', 'aviso'); };
+  $('#ia-salvar').onclick = digitada;
+  campo.onkeydown = e => { if (e.key === 'Enter') digitada(); };
+  campo.oninput = e => { if (e.inputType === 'insertFromPaste' && IA.acharChave(campo.value)) ativar(IA.acharChave(campo.value)); };
+  if (!tem) $('#ia-colar').onclick = async () => {
+    let copiado;
+    try { copiado = await lerCopiado(); }
+    catch { $('#ia-mao').open = true; campo.focus(); dizer('Não consegui ler o que foi copiado. Segure o dedo no campo abaixo e toque em Colar.', 'aviso'); return; }
+    const chave = IA.acharChave(copiado);
+    if (chave) ativar(chave);
+    else dizer('Não achei uma chave no que foi copiado. No site do Google, toque no botão de copiar ao lado da chave e volte aqui.', 'aviso');
   };
-  const salvar = () => {
-    if (!campo.value.trim()) { dizer(IA.temChave() ? 'Cole a chave nova para trocar a atual.' : 'Cole a chave primeiro.', 'aviso'); return false; }
-    try { IA.salvarChave(campo.value); campo.value = ''; mostrar(); return true; }
-    catch (e) { dizer(e.message, 'erro'); return false; }
-  };
-  $('#ia-salvar').onclick = () => { if (salvar()) toast('Chave salva neste aparelho ✔'); };
-  $('#ia-testar').onclick = async () => {
-    if ((campo.value.trim() || !IA.temChave()) && !salvar()) return;
-    const bt = $('#ia-testar'); bt.disabled = true;
-    dizer('Testando…');
-    try { await IA.testarChave(); dizer('✔ Funcionando! A IA respondeu.', 'ok'); }
-    catch (e) { dizer(e.message, 'erro'); }
-    finally { bt.disabled = false; }
-  };
-  $('#ia-apagar').onclick = () => {
-    if (!confirm('Apagar a chave do Gemini deste aparelho?')) return;
-    IA.apagarChave(); campo.value = ''; mostrar(); toast('Chave apagada');
-  };
-  mostrar();
+  if (tem) {
+    $('#ia-testar').onclick = async () => {
+      ocupar(true); dizer('Testando…');
+      try { await IA.testarChave(); dizer('✔ Funcionando! A IA respondeu.', 'ok'); }
+      catch (e) { dizer(e.message, 'erro'); }
+      finally { ocupar(false); }
+    };
+    $('#ia-apagar').onclick = () => {
+      if (!confirm('Apagar a chave do Gemini deste aparelho?')) return;
+      IA.apagarChave(); painelChave(aoAtivar); toast('Chave apagada');
+    };
+  }
 }
 
 async function importarArquivo(f) {
@@ -1383,7 +1409,7 @@ S.aoErro(e => {
 
 // ================= INÍCIO =================
 const LINK_WEB = 'https://marcelom1.github.io/os-app/';
-const VERSAO_APP = '24';
+const VERSAO_APP = '25';
 if ('serviceWorker' in navigator) {
   // Procura versão nova ao abrir e sempre que o app volta para a tela
   navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(reg => {
@@ -1400,7 +1426,7 @@ if ('serviceWorker' in navigator) {
 }
 
 // Voltar da janela de voz também conta como "voltar para o app": não recarrega no meio da fala, do texto ou da conversa
-const usandoIA = () => !!(iaOcupada || IA.ouvindo() || textoIA.trim() || perguntaIA.trim() || aguardandoIA() || (conversa.length && location.hash === '#/ia'));
+const usandoIA = () => !!(iaOcupada || ativandoIA || IA.ouvindo() || textoIA.trim() || perguntaIA.trim() || aguardandoIA() || (conversa.length && location.hash === '#/ia'));
 
 let iniciado = false;
 S.aoMudar(() => {

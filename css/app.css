@@ -368,3 +368,8 @@ body.ocultar-valores input:focus { color: inherit; text-shadow: none; }
 .msg .consultou { margin-top: 8px; }
 .ia-limpar { all: unset; cursor: pointer; display: block; margin: 0 0 12px auto; color: var(--cor); font-size: 13px; text-decoration: underline; }
 .chip:disabled { opacity: .5; }
+.ia-passos { margin: 0 0 8px; padding-left: 22px; font-size: 14.5px; line-height: 1.45; }
+.ia-passos li + li { margin-top: 16px; }
+.ia-passos .btn { display: block; width: 100%; margin-top: 8px; }
+.ia-mao { margin: 10px 0; font-size: 14.5px; }
+.ia-mao summary { cursor: pointer; color: var(--cor); padding: 4px 0; }

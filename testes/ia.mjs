@@ -63,7 +63,7 @@ export const deleteDoc = async r => { window.__gravacoes.push({ apagou: r }); };
 export const writeBatch = () => ({ set() {}, commit: async () => {} });`;
 
 // ---------- Ferramentas dos testes ----------
-const CHAVE = 'AIzaTesteTesteTesteTesteTeste1234';
+const CHAVE = 'AIzaTesteTesteTesteTesteTesteTesteT1234';
 const navegador = await chromium.launch();
 const texto = t => ({ json: { candidates: [{ content: { role: 'model', parts: [{ text: typeof t === 'string' ? t : JSON.stringify(t) }] } }] } });
 const chamadas = (...l) => ({ json: { candidates: [{ content: { role: 'model', parts: l } }] } });
@@ -312,7 +312,7 @@ teste('Filtro de privacidade', async () => {
 teste('Sem chave: criar, editar e gerar PDF continuam iguais, e a IA explica como ativar', async () => {
   const { page, g } = await abrir('#/ordem/nova', { chave: false, celular: false });
   assert.equal(await page.locator('#ia-caixa').count(), 0);
-  assert.match(await page.textContent('.ia-dica'), /Ative a IA em Ajustes/);
+  assert.match(await page.textContent('.ia-dica'), /Ativar a IA/);
   await page.fill('#f-cliente input', 'malharia'); await page.press('#f-cliente input', 'Enter');
   await page.fill('.i-serv input', 'encaixe'); await page.press('.i-serv input', 'Enter');
   await page.fill('.item [data-f=quant]', '1:30');
@@ -323,17 +323,18 @@ teste('Sem chave: criar, editar e gerar PDF continuam iguais, e a IA explica com
   assert.deepEqual((await g.gravacoes())[0].dados.itens, [it(servicos.s9, 1.5)]);
   await page.goto(URL_APP + '#/ordem/o3'); await page.fill('.item [data-f=quant]', '4'); await page.click('#salvar');
   assert.equal((await g.gravacoes()).at(-1).dados.itens[0].quant, 4);
-  await page.goto(URL_APP + '#/ia'); await page.waitForSelector('text=Ativar em Ajustes');
+  await page.goto(URL_APP + '#/ia'); await page.waitForSelector('#ia-criar');
   assert.equal(g.pedidos.length, 0);
   await g.fechar();
 });
 teste('Ajustes: salvar, testar e apagar a chave; fora do backup', async () => {
   const { page, g } = await abrir('#/ajustes', { chave: false });
-  await page.fill('#ia-chave', 'abc'); await page.click('#ia-salvar'); assert.match(await page.textContent('#ia-status'), /não parece uma chave/);
+  await page.click('#ia-mao summary'); await page.fill('#ia-chave', 'abc'); await page.click('#ia-salvar'); assert.match(await page.textContent('#ia-status'), /não parece uma chave/);
   g.respostas = [texto('ok')];
-  await page.fill('#ia-chave', ` ${CHAVE}\n`); await page.click('#ia-testar');
-  await page.waitForSelector('#ia-status:has-text("Funcionando")');
+  await page.fill('#ia-chave', ` ${CHAVE}\n`); await page.click('#ia-salvar');
+  await page.waitForSelector('#ia-status:has-text("termina em 1234")');
   assert.equal(await page.inputValue('#ia-chave'), '');
+  await page.click('#ia-testar'); await page.waitForSelector('#ia-status:has-text("Funcionando")');
   const d = page.waitForEvent('download'); await page.click('#b-exportar');
   assert.ok(!(await readFile(await (await d).path(), 'utf8')).includes(CHAVE));
   g.respostas = [erro(400, 'API key not valid.')]; await page.click('#ia-testar'); await page.waitForSelector('#ia-status:has-text("não é válida")');
@@ -341,6 +342,40 @@ teste('Ajustes: salvar, testar e apagar a chave; fora do backup', async () => {
   assert.equal(await page.evaluate(() => localStorage.getItem('os-gemini-chave')), null);
   assert.deepEqual(await g.gravacoes(), []);
   await g.fechar();
+});
+const copiado = v => ({ content: `window.__copiado = ${JSON.stringify(v)}; Object.defineProperty(navigator, 'clipboard', { value: { readText: async () => { if (window.__copiado === null) throw new Error('negado'); return window.__copiado; } } });` });
+teste('Criar e colar a chave: ativa na própria tela; texto errado, recusa e sem permissão', async () => {
+  const { page, g } = await abrir('#/ia', { chave: false, antes: copiado('oi, tudo bem?') });
+  const guardada = () => page.evaluate(() => localStorage.getItem('os-gemini-chave'));
+  assert.equal(await page.getAttribute('#ia-criar', 'href'), 'https://aistudio.google.com/apikey');
+  await page.click('#ia-colar'); await page.waitForSelector('#ia-status:has-text("Não achei uma chave")');
+  await page.evaluate(() => { window.__copiado = null; });
+  await page.click('#ia-colar'); await page.waitForSelector('#ia-status:has-text("Segure o dedo")'); assert.ok(await page.isVisible('#ia-chave'));
+  assert.equal(g.pedidos.length, 0); assert.equal(await guardada(), null);
+  await page.evaluate(k => { window.__copiado = `Minha chave: ${k}\n`; }, CHAVE);
+  g.respostas = [erro(400, 'API key not valid.')];
+  await page.click('#ia-colar'); await page.waitForSelector('#ia-status:has-text("não aceitou")'); assert.equal(await guardada(), null);
+  g.respostas = [texto('ok')];
+  await page.click('#ia-colar'); await page.waitForSelector('#ia-pergunta'); assert.equal(await guardada(), CHAVE);
+  await g.fechar();
+});
+teste('Trocar a chave por uma recusada mantém a antiga; sem internet, salva e avisa', async () => {
+  const { page, g } = await abrir('#/ajustes');
+  g.respostas = [erro(400, 'API key not valid.')];
+  await page.click('#ia-mao summary'); await page.fill('#ia-chave', 'AIzaOutraOutraOutraOutraOutra'); await page.click('#ia-salvar');
+  await page.waitForSelector('#ia-status:has-text("não aceitou")');
+  assert.equal(await page.evaluate(() => localStorage.getItem('os-gemini-chave')), CHAVE);
+  g.pedidos.length = 0; g.respostas = ['sem-internet'];
+  await page.fill('#ia-chave', CHAVE); await page.click('#ia-salvar');
+  await page.waitForSelector('#toast:has-text("foi salva, mas não consegui testar")');
+  await g.fechar();
+});
+teste('Colar no app Android: usa o plugin; app antigo cai no campo à mão', async () => {
+  const cap = nomes => ({ content: `window.Capacitor = { isNativePlatform: () => true, PluginHeaders: ${JSON.stringify(nomes.map(name => ({ name })))}, nativePromise: async p => p === 'Copiado' ? { texto: '${CHAVE}' } : { versionCode: 1, versionName: '1.1' } }; Object.defineProperty(navigator, 'clipboard', { value: { readText: async () => { throw new Error('negado'); } } });` });
+  let { page, g } = await abrir('#/ia', { chave: false, antes: cap(['Copiado']) });
+  g.respostas = [texto('ok')]; await page.click('#ia-colar'); await page.waitForSelector('#ia-pergunta'); await g.fechar();
+  ({ page, g } = await abrir('#/ia', { chave: false, antes: cap([]) }));
+  await page.click('#ia-colar'); await page.waitForSelector('#ia-status:has-text("Segure o dedo")'); await g.fechar();
 });
 const VOZ = () => { window.SpeechRecognition = window.webkitSpeechRecognition = class { start() { setTimeout(() => { this.onresult({ results: [[{ transcript: '1 encaixe' }]] }); this.onend(); }, 50); } stop() {} }; };
 teste('Voz no navegador: na OS já interpreta; na conversa só preenche; sem suporte avisa', async () => {

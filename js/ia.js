@@ -16,6 +16,18 @@ export function salvarChave(v) {
   if (!/^[\w.-]{20,}$/.test(c)) throw new Error('Isso não parece uma chave do Gemini. Copie de novo no Google AI Studio.');
   localStorage.setItem(CHAVE, c);
 }
+// Acha a chave num texto copiado (só ela interessa; o resto é ignorado)
+export const acharChave = t => (String(t || '').match(/(?<![\w-])(?:AIza[\w-]{30,}|AQ\.[\w-]{20,})/) || [''])[0];
+/** Salva e testa. Se o Google recusar a chave, volta para a que havia antes. */
+export async function ativarChave(v) {
+  const antes = localStorage.getItem(CHAVE);
+  salvarChave(v);
+  try { await testarChave(); }
+  catch (e) {
+    if (e.chaveRuim) { if (antes) localStorage.setItem(CHAVE, antes); else apagarChave(); throw new Error('O Google não aceitou esta chave. Copie de novo, inteira, ou crie outra.'); }
+    throw Object.assign(new Error('A chave foi salva, mas não consegui testar agora: ' + e.message), { salva: true });
+  }
+}
 export function apagarChave() { localStorage.removeItem(CHAVE); localStorage.removeItem(MODELO); }
 
 // ================= CHAMADA AO GEMINI =================
@@ -97,7 +109,7 @@ export async function chamarGemini(conteudos, instrucoes, f) {
       return null;
     }
     const msg = j.error?.message || `HTTP ${r.status}`;
-    if ((r.status === 400 || r.status === 401) && /api.?key|credential/i.test(msg)) throw new Error('A chave do Gemini não é válida. Confira em Ajustes → 🤖 IA.');
+    if ((r.status === 400 || r.status === 401) && /api.?key|credential/i.test(msg)) throw Object.assign(new Error('A chave do Gemini não é válida. Confira em Ajustes → 🤖 IA.'), { chaveRuim: true });
     erros.push({
       status: r.status, bruto: msg,
       msg: r.status === 429 ? LIMITE_GRATIS
@@ -112,7 +124,7 @@ export async function chamarGemini(conteudos, instrucoes, f) {
   for (const m of (await modelosDaConta(chave)).slice(0, 4)) { const t = await tentar(m); if (t) return t; }
   const sumiu = e => e.status === 404 || /no longer available|not found/i.test(e.bruto || '');
   const melhor = erros.find(e => e.status === 429) || erros.find(e => e.status && !sumiu(e)) || erros.find(e => !e.status) || null;
-  throw new Error(melhor ? melhor.msg : 'Nenhum modelo do Gemini respondeu. Tente de novo mais tarde.');
+  throw Object.assign(new Error(melhor ? melhor.msg : 'Nenhum modelo do Gemini respondeu. Tente de novo mais tarde.'), { chaveRuim: melhor?.status === 403 });
 }
 export async function testarChave() { await chamarGemini([{ role: 'user', parts: [{ text: 'Responda só: ok' }] }]); }
 

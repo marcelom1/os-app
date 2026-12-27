@@ -86,3 +86,9 @@ export async function ouvirNativo() {
     throw new Error('Não consegui abrir a voz do celular. Use o microfone do teclado.');
   }
 }
+
+// Texto copiado (para colar a chave da IA). Só é lido quando a pessoa toca em "Colar"
+export async function lerCopiado() {
+  if (nativo() && window.Capacitor.PluginHeaders?.some(p => p.name === 'Copiado')) return (await chamar('Copiado', 'ler'))?.texto || '';
+  return navigator.clipboard.readText();
+}

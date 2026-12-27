@@ -22,7 +22,7 @@ Os preços vêm do cadastro de serviços (Ajustes → Serviços e preços) e pod
 
 ## IA (opcional)
 
-Com uma chave grátis do Gemini, colada em **Ajustes → 🤖 IA**, dá para montar uma OS falando ou escrevendo
+Com uma chave grátis do Gemini (em **Ajustes → 🤖 IA**: *Criar chave grátis* abre o site do Google, *Colar e ativar* salva e testa), dá para montar uma OS falando ou escrevendo
 (ela abre preenchida para conferir; nada é gravado antes de tocar em Salvar) e fazer perguntas sobre as ordens
 em **Resumo → Perguntar para a IA**. A IA só entende e consulta: quem faz as contas é o app.
 
