@@ -39,6 +39,9 @@ O cliente vai como `Cliente <código>` e o nome só volta na tela. O filtro reco
 de documento, telefone, e-mail, CEP e endereço; um nome pela metade ou de quem não está no cadastro vai como foi escrito.
 No plano grátis, o Google pode usar o que recebe para melhorar os produtos dele.
 
+No **Fechamento do mês**, o comentário da IA é opcional e leva só os totais, com os clientes como código.
+A **cobrança** (Resumo → Cobrar) não usa a IA: a mensagem é montada no aparelho e aberta no WhatsApp para conferir e enviar.
+
 ## Publicar (GitHub Pages)
 
 1. No GitHub: **Settings → Pages → Build and deployment → Source: Deploy from a branch**,
@@ -69,6 +72,7 @@ js/firebase-config.js configuração do projeto Firebase
 js/calc.js            cálculos e formatação
 js/pdf.js             geração do PDF
 js/ia.js              IA (Gemini): montar OS por texto/voz, perguntas, filtro de privacidade
+js/graficos.js        gráficos do fechamento do mês e da cobrança (HTML, sem biblioteca)
 js/nativo.js          ponte com o app Android (voz, biometria, compartilhar, atualização)
 app-android/          app Android (Capacitor); o GitHub Actions compila e publica em Releases
 testes/               testes no navegador (Playwright), com dados de exemplo

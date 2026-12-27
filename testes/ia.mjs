@@ -251,6 +251,63 @@ teste('Falha na conversa devolve a pergunta para a caixa', async () => {
   await g.fechar();
 });
 
+teste('Fechamento: contas, comparação, gráficos, olhinho e comentário protegido', async () => {
+  const { page, g } = await abrir('#/fechamento');
+  const kpis = async () => (await page.locator('.kpi').allTextContents()).map(limpo);
+  // março em andamento (dia 20): fevereiro até dia 20 = OS 3 (75,00), nada recebido
+  assert.deepEqual(await kpis(), ['Total das OSR$ 352,50▲ 370% que fev até dia 20', 'RecebidoR$ 269,95sem valor em fev até dia 20', 'Quantidade de OS3▲ 200% que fev até dia 20', 'Valor médio por OSR$ 117,50▲ 57% que fev até dia 20']);
+  const t = limpo(await page.textContent('#app'));
+  for (const re of [/melhor mês dos últimos 12/, /Ateliê da Jô foi 71% do total/, /Primeira OS de: (Ateliê da Jô, Aurora Íntima|Aurora Íntima, Ateliê da Jô)/, /em média 25 dias/, /R\$ 102,50 ainda estão a receber/, /Descontos no mês: -R\$ 10,00/]) assert.match(t, re);
+  assert.equal(await page.locator('.g-col').count(), 12);
+  await page.locator('.g-col').nth(9).click();
+  assert.equal(limpo(await page.textContent('#dica')), 'R$ 19,95Janeiro 2026');
+  await page.click('#btn-olho');
+  assert.match(await page.locator('.g-eixo .dinheiro').first().evaluate(e => getComputedStyle(e).filter), /blur/);
+  assert.match(await page.locator('#dica .dinheiro').evaluate(e => getComputedStyle(e).filter), /blur/);
+  await page.click('#btn-olho');
+  g.respostas = [texto('- **Cliente 4** puxou o mês, com R$ 250,00.')];
+  await page.click('#comentar'); await page.waitForSelector('.msg-ia');
+  assert.match(await page.textContent('.msg-ia'), /Ateliê da Jô puxou o mês/);
+  assert.match(partes(g.pedidos[0])[0].text, /"cliente":"Cliente 4","total":250/);
+  await page.click('#mes-ant');
+  assert.deepEqual((await kpis()).slice(0, 1), ['Total das OSR$ 75,00▲ 276% que jan']);
+  for (let i = 0; i < 15; i++) await page.click('#mes-ant'); // mês vazio não quebra
+  assert.match((await kpis())[0], /R\$ 0,00/); assert.doesNotMatch(await page.textContent('#app'), /NaN|Infinity|undefined/);
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  assert.deepEqual(await g.gravacoes(), []);
+  await g.fechar();
+});
+teste('Cobrança: lista, mensagem, WhatsApp, texto padrão; nada vai para a IA', async () => {
+  const { page, g } = await abrir('#/cobrar');
+  assert.deepEqual((await page.locator('.lista .card .linha:first-child').allTextContents()).map(limpo), ['Confecções Aurora LtdaR$ 75,00', 'Malharia SulR$ 50,00', 'Aurora ÍntimaR$ 52,50']);
+  await page.click('.card:has-text("Malharia Sul")');
+  const msg = await page.inputValue('#cob-msg');
+  assert.match(msg, /^Olá, Malharia Sul!/); assert.match(limpo(msg), /OS 0004 de 02\/03\/2026: Encaixe — R\$ 50,00.*Total: R\$ 50,00.*Pix: chave-da-gabi/);
+  assert.doesNotMatch(msg, /SEGREDO|Banco Exemplo|\{|0002/);
+  let u = new URL(await page.getAttribute('#cob-zap', 'href'));
+  assert.equal(u.origin + u.pathname, 'https://wa.me/5547999112233'); assert.equal(u.searchParams.get('text'), msg);
+  await page.fill('#cob-msg', 'oi & tchau?'); u = new URL(await page.getAttribute('#cob-zap', 'href')); assert.equal(u.searchParams.get('text'), 'oi & tchau?');
+  await page.fill('#cob-tel', ''); assert.match(await page.getAttribute('#cob-zap', 'href'), /^https:\/\/wa\.me\/\?text=/);
+  await page.click('.ia-mao summary'); await page.fill('#cob-modelo', 'Oi {cliente}: {total}'); await page.click('#cob-salvar');
+  assert.equal(limpo(await page.inputValue('#cob-msg')), 'Oi Malharia Sul: R$ 50,00');
+  const [w] = await g.gravacoes(); assert.equal(w.c, 'config'); assert.equal(w.dados.modeloCobranca, 'Oi {cliente}: {total}'); assert.equal(w.dados.pagamento, config.empresa.pagamento);
+  await page.uncheck('#cob-os input'); assert.match(await page.textContent('#cob-aviso'), /Marque pelo menos uma/);
+  await page.check('#cob-os input'); await page.evaluate(() => document.querySelector('#cob-zap').addEventListener('click', e => e.preventDefault()));
+  await page.click('#cob-zap'); await page.click('#btn-voltar'); await page.waitForSelector('text=Mensagem aberta em 20/03/2026');
+  assert.equal(g.pedidos.length, 0); assert.equal((await g.gravacoes()).length, 1);
+  await g.fechar();
+});
+teste('Cobrança: Pix e telefones em formatos variados', async () => {
+  const { page, g } = await abrir('#/resumo');
+  const r = await page.evaluate(async () => {
+    const C = await import('./js/calc.js');
+    const m = p => C.mensagemCobranca('{pagamento}', { cliente: 'x', ordens: [], pagamento: p });
+    return [m('Banco X\nPix: 123'), m('Dados\nChave Pix:\n123'), m('Conta 5 Banco Y'), m(''), ...['(47) 99911-2233', '047 3344-5566', '+55 47 99911-2233', '99911-2233', '(47) 99911-2233 / (47) 3333-4444', ''].map(t => { const w = C.linkWhatsApp(t, 'a'); return [w.numero, w.fixo]; })];
+  });
+  assert.deepEqual(r, ['Pix: 123', 'Chave Pix:\n123', 'Conta 5 Banco Y', '', ['5547999112233', false], ['554733445566', true], ['5547999112233', false], ['', false], ['5547999112233', false], ['', false]]);
+  await g.fechar();
+});
+
 const reais = v => Number(String(v).replace(/[^\d,-]/g, '').replace(',', '.'));
 const consultar = (page, nome, args) => page.evaluate(async ([n, a]) => { const IA = await import('./js/ia.js'); return IA.consultar(n, a, IA.criarFiltro()); }, [nome, args]);
 teste('Cada função bate com a tela Resumo (histórica, nota em outro mês, pagamento em outro mês)', async () => {

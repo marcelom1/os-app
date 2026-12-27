@@ -1,9 +1,10 @@
 import * as S from './store.js';
-import { calcItem, totaisOS, contasResumo, historico, itemVazio, camposDoServico, semAcento, moeda, decimal, valorCampo, dataBR, hojeISO, numeroOS, nomeCliente, num } from './calc.js';
+import { calcItem, totaisOS, contasResumo, fechamentoMes, devedores, mesMais, mensagemCobranca, MODELO_COBRANCA, linkWhatsApp, historico, itemVazio, camposDoServico, semAcento, moeda, decimal, valorCampo, dataBR, hojeISO, numeroOS, nomeCliente, num } from './calc.js';
 import { gerarPDF, nomeArquivo, compartilharOuBaixar, abrirPDF } from './pdf.js';
 import * as C from './consulta.js';
 import { combobox } from './combo.js';
 import * as IA from './ia.js';
+import { colunas, barras, partes, ligarDicas } from './graficos.js';
 import { iniciarPrivacidade } from './privacidade.js';
 import { nativo, compartilharArquivo, textoBase64, procurarAtualizacao, instalarAtualizacao, infoApp, ajustarBarras, abrirEmissor, infoBiometria, definirBiometria, compartilharTexto, lerCopiado } from './nativo.js';
 
@@ -11,6 +12,7 @@ const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const app = $('#app');
 iniciarPrivacidade($('#btn-olho'));
+ligarDicas();
 
 function esc(v) {
   return String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -51,6 +53,9 @@ const rotas = [
   [/^#\/servico\/(.+)$/, telaServico],
   [/^#\/resumo$/, telaResumo],
   [/^#\/ia$/, telaIA],
+  [/^#\/fechamento$/, telaFechamento],
+  [/^#\/cobrar$/, telaCobrancas],
+  [/^#\/cobrar\/(.+)$/, telaCobrar],
   [/^#\/ajustes$/, telaAjustes],
 ];
 function rotear() {
@@ -76,7 +81,7 @@ S.aoMudar(dadosMudaram => {
   atualizarIndicador();
   if (!iniciado || semAcesso || !dadosMudaram || formAlterado || ativandoIA) return;
   if (['busca', 'ia-chave'].includes(document.activeElement?.id)) return; // não atrapalha quem está digitando
-  if (/^#\/(ordens|clientes|servicos|resumo|ajustes)$/.test(location.hash)) rotearSemConfirmar();
+  if (/^#\/(ordens|clientes|servicos|resumo|fechamento|cobrar|ajustes)$/.test(location.hash)) rotearSemConfirmar();
 });
 function rotearSemConfirmar() {
   for (const [re, fn] of rotas) {
@@ -867,6 +872,10 @@ function telaResumo() {
     <div class="barra"><input type="month" id="mes" value="${mesResumo}" style="max-width:200px"></div>
     <a class="card ia-cartao" href="#/ia"><div class="linha"><b>🤖 Perguntar para a IA</b><span>›</span></div>
       <div class="sub">Como foi o mês, quem está devendo, limite do MEI…</div></a>
+    <div class="atalhos">
+      <a class="card" href="#/fechamento"><b>📊 Fechamento do mês</b><div class="sub">Gráficos e comparação</div></a>
+      <a class="card" href="#/cobrar"><b>💬 Cobrar</b><div class="sub">Quem deve e mensagem pronta</div></a>
+    </div>
     <div class="kpis">
       <div class="kpi"><div class="rot">OS no mês</div><div class="val">${c.quantidade}</div></div>
       <div class="kpi"><div class="rot">Total das OS do mês</div><div class="val">${moeda(c.total)}</div></div>
@@ -910,6 +919,157 @@ function telaResumo() {
       }).join('') : '<div class="sub">Nenhuma OS neste mês.</div>'}
     </div>`;
   $('#mes').onchange = e => { mesResumo = e.target.value || hojeISO().slice(0, 7); telaResumo(); };
+}
+
+// ================= FECHAMENTO DO MÊS =================
+const comentarios = {}; // mês → { espera, erro, txt, filtro }. Some ao fechar o app
+const comentando = () => Object.values(comentarios).some(x => x.espera);
+const nomeDoCliente = id => { const c = S.obter('clientes', id); return c ? (c.nomeFantasia || c.razaoSocial) : 'Sem cliente'; };
+
+function telaFechamento() {
+  titulo('Fechamento do mês', '#/resumo'); abaAtiva('resumo');
+  const f = fechamentoMes(S.listar('ordens'), mesResumo, hojeISO(), S.empresa().limiteMei, id => S.obter('servicos', id)?.descricao);
+  const curto = m => nomeMes(m).slice(0, 3).toLowerCase();
+  const base = f.andamento ? `${curto(f.anterior.mes)} até dia ${Number(f.dia)}` : curto(f.anterior.mes);
+  const variacao = (agora, antes) => {
+    if (!antes) return `<div class="var">sem valor em ${base}</div>`;
+    const p = Math.round((agora - antes) / Math.abs(antes) * 100);
+    return `<div class="var ${p > 0 ? 'sobe' : p < 0 ? 'desce' : ''}">${p > 0 ? '▲' : p < 0 ? '▼' : '='} ${Math.abs(p)}% <span>que ${base}</span></div>`;
+  };
+  const kpi = (rot, val, agora, antes) => `<div class="kpi"><div class="rot">${rot}</div><div class="val">${val}</div>${variacao(agora, antes)}</div>`;
+  const a = f.anterior;
+
+  const maior = f.porCliente[0], comValor = f.meses.filter(x => x.total > 0);
+  const melhor = [...comValor].sort((x, y) => y.total - x.total)[0];
+  const destaques = [
+    melhor && comValor.length > 1 && (melhor.m === f.mes ? '🏆 Foi o melhor mês dos últimos 12.' : `🏆 Melhor mês dos últimos 12: ${nomeMes(melhor.m)}, com ${moeda(melhor.total)}.`),
+    maior && f.total > 0 && maior[1] > 0 && f.porCliente.length > 1 && `👤 ${nomeDoCliente(maior[0])} foi ${Math.round(maior[1] / f.total * 100)}% do total do mês.`,
+    f.novos.length && `🆕 Primeira OS de: ${f.novos.slice(0, 4).map(nomeDoCliente).join(', ')}${f.novos.length > 4 ? ` e mais ${f.novos.length - 4}` : ''}.`,
+    f.prazo && `⏱️ O que foi recebido no mês levou em média ${Math.round(f.prazo.dias)} ${Math.round(f.prazo.dias) === 1 ? 'dia' : 'dias'} desde a data da OS.`,
+    f.pendente > 0 && `⏳ Das OS deste mês, ${moeda(f.pendente)} ainda ${f.pendente === 1 ? 'está' : 'estão'} a receber.`,
+  ].filter(Boolean);
+  const top = (l, n) => { // o que passa de n vira "Outros"
+    const p = l.filter(x => x.valor > 0), resto = p.slice(n);
+    return [...p.slice(0, n), ...(resto.length ? [{ nome: `Outros (${resto.length})`, valor: resto.reduce((s, x) => s + x.valor, 0) }] : [])];
+  };
+  const negativos = f.servicos.filter(x => x.valor < 0).reduce((s, x) => s + x.valor, 0);
+
+  app.innerHTML = `
+    <div class="barra mes-nav"><button class="btn sec peq" id="mes-ant" type="button" aria-label="Mês anterior">‹</button>
+      <input type="month" id="mes" aria-label="Mês" value="${mesResumo}"><button class="btn sec peq" id="mes-prox" type="button" aria-label="Próximo mês">›</button></div>
+    ${f.andamento ? `<p class="ajuda">Mês em andamento: a comparação usa o mês anterior só até o dia ${Number(f.dia)}.</p>` : ''}
+    <div class="kpis">
+      ${kpi('Total das OS', moeda(f.total), f.total, a.total)}${kpi('Recebido', moeda(f.recebido), f.recebido, a.recebido)}
+      ${kpi('Quantidade de OS', f.quantidade, f.quantidade, a.quantidade)}${kpi('Valor médio por OS', moeda(f.medio), f.medio, a.medio)}
+    </div>
+    ${destaques.length ? `<div class="secao bloco"><h2>Destaques</h2><ul class="destaques">${destaques.map(d => `<li>${esc(d)}</li>`).join('')}</ul></div>` : ''}
+    <div class="secao bloco"><h2>Total das OS nos últimos 12 meses</h2>
+      ${colunas(f.meses.map(x => ({ rotulo: curto(x.m), nome: nomeMes(x.m), valor: x.total, destaque: x.m === f.mes })))}</div>
+    <div class="secao bloco"><h2>Por cliente</h2>${barras(top(f.porCliente.map(([id, valor]) => ({ nome: nomeDoCliente(id), valor })), 7))}</div>
+    <div class="secao bloco"><h2>Por serviço</h2>${barras(top(f.servicos.map(x => ({ nome: x.servico, valor: x.valor, extra: x.metragem ? `${decimal(x.metragem)} m` : `${decimal(x.q)}${x.hora ? ' h' : ' un.'}` })), 7))}
+      ${negativos ? `<div class="ajuda">Descontos no mês: ${moeda(negativos)}</div>` : ''}</div>
+    <div class="secao bloco"><h2>Com nota × sem nota</h2>
+      ${partes([{ nome: '🧾 Com nota', valor: f.mesComNota }, { nome: 'Sem nota', valor: f.mesSemNota }])}
+      <div class="ajuda">Aqui a OS com nota conta pela data da nota, como no Resumo. Por isso a soma pode ser diferente do total das OS.</div></div>
+    <div class="secao bloco" id="comentario"></div>`;
+  desenharComentario(f);
+  const ir = m => { mesResumo = m || hojeISO().slice(0, 7); telaFechamento(); };
+  $('#mes').onchange = e => ir(e.target.value);
+  $('#mes-ant').onclick = () => ir(mesMais(mesResumo, -1));
+  $('#mes-prox').onclick = () => ir(mesMais(mesResumo, 1));
+}
+
+function desenharComentario(f) {
+  const el = $('#comentario'); if (!el || mesResumo !== f.mes) return;
+  const c = comentarios[f.mes];
+  el.innerHTML = `<h2>✨ Comentário da IA</h2>
+    ${c?.espera ? '<p>🤖 Pensando…</p>' : c?.erro ? `<p class="txt-erro">${esc(c.erro)}</p>` : c?.txt ? `<div class="msg-ia">${IA.respostaHTML(c.txt, c.filtro)}</div>` : ''}
+    ${c?.espera ? '' : IA.temChave() ? `<button class="btn sec" id="comentar" type="button" ${f.quantidade ? '' : 'disabled'}>${c?.txt ? 'Comentar de novo' : 'Pedir um comentário do mês'}</button>
+      <div class="ajuda" style="margin-top:8px">Vão só os totais do mês, com os clientes como “Cliente” + código. A IA pode errar.</div>` : '<p class="ajuda">Opcional: <a href="#/ia">ative a IA</a> para receber um comentário do mês.</p>'}`;
+  const bt = $('#comentar'); if (!bt) return;
+  bt.onclick = async () => {
+    const vez = comentarios[f.mes] = { espera: true, filtro: IA.criarFiltro() };
+    desenharComentario(f);
+    try { vez.txt = await IA.comentarFechamento(f, vez.filtro); }
+    catch (e) { console.warn(e); vez.erro = 'Não deu certo: ' + e.message; }
+    vez.espera = false;
+    desenharComentario(f);
+  };
+}
+
+// ================= COBRANÇA =================
+// Tudo é montado aqui no aparelho, sem passar pela IA. Quem envia é a pessoa, no WhatsApp.
+const COBRADOS = 'os-cobrancas'; // { id do cliente: data em que a mensagem foi aberta }, só neste aparelho
+const cobrados = () => { try { return JSON.parse(localStorage.getItem(COBRADOS)) || {}; } catch { return {}; } };
+const haDias = n => n > 0 ? `há ${n} ${n === 1 ? 'dia' : 'dias'}` : 'hoje';
+
+function telaCobrancas() {
+  titulo('Cobrar', '#/resumo'); abaAtiva('resumo');
+  const l = devedores(S.listar('ordens'), hojeISO());
+  const total = l.reduce((s, d) => s + d.total, 0), feitos = cobrados();
+  const faixas = [['Até 30 dias', 0, 30], ['31 a 60 dias', 31, 60], ['61 a 90 dias', 61, 90], ['Mais de 90 dias', 91, Infinity]]
+    .map(([nome, de, ate]) => { const o = l.flatMap(d => d.ordens).filter(x => Math.max(0, x.dias) >= de && Math.max(0, x.dias) <= ate); return { nome, valor: o.reduce((s, x) => s + x.total, 0), extra: `${o.length} OS` }; });
+  app.innerHTML = l.length ? `
+    <div class="kpis"><div class="kpi"><div class="rot">A receber</div><div class="val">${moeda(total)}</div></div>
+      <div class="kpi"><div class="rot">Clientes</div><div class="val">${l.length}</div></div></div>
+    <div class="secao bloco"><h2>Tempo desde a data da OS</h2>${barras(faixas)}</div>
+    <div class="lista">${l.map(d => {
+      const c = S.obter('clientes', d.clienteId);
+      const miolo = `<div class="linha"><b class="cli">${esc(nomeDoCliente(d.clienteId))}</b><b class="valor">${moeda(d.total)}</b></div>
+        <div class="linha meta"><span>${d.ordens.length} OS · mais antiga ${haDias(d.ordens[0].dias)}</span>${c ? '<b class="cobrar">💬 Cobrar ›</b>' : ''}</div>
+        ${c ? feitos[c.id] ? `<div class="serv">Mensagem aberta em ${dataBR(feitos[c.id])}</div>` : '' : '<div class="serv">Escolha o cliente na OS para poder cobrar.</div>'}`;
+      return c ? `<a class="card" href="#/cobrar/${encodeURIComponent(c.id)}">${miolo}</a>` : `<div class="card">${miolo}</div>`;
+    }).join('')}</div>` : '<div class="vazio">🎉 Ninguém está devendo.</div>';
+}
+
+function telaCobrar(id) {
+  titulo('Cobrar', '#/cobrar'); abaAtiva('resumo');
+  const c = S.obter('clientes', id), d = devedores(S.listar('ordens'), hojeISO()).find(x => x.clienteId === id);
+  if (!c || !d) { app.innerHTML = '<div class="vazio">Este cliente não tem OS a receber.</div>'; return; }
+  const emp = S.empresa(), marcadas = new Set(d.ordens.filter(o => o.total > 0).map(o => o.os.id));
+  app.innerHTML = `<div class="form">
+    <div class="secao"><h2>${esc(nomeDoCliente(id))}</h2>
+      <div id="cob-os">${d.ordens.map(o => `<label class="cob-linha"><input type="checkbox" value="${esc(o.os.id)}" ${marcadas.has(o.os.id) ? 'checked' : ''}>
+        <span><b>OS ${numeroOS(o.os.numero)}</b> · ${dataBR(o.os.data)} · ${haDias(o.dias)}<br><span class="sub">${esc(resumoServicos(o.os))}</span></span><b>${moeda(o.total)}</b></label>`).join('')}</div></div>
+    <div class="secao">
+      <div class="campo"><label for="cob-msg">Mensagem (pode mudar antes de enviar)</label><textarea id="cob-msg" rows="12"></textarea></div>
+      ${emp.pagamento?.trim() ? '' : '<p class="ajuda aviso">Seu Pix não está cadastrado. Coloque em <a href="#/ajustes">Ajustes</a>, em “Dados de pagamento”, para ele entrar na mensagem.</p>'}
+      <div class="campo"><label for="cob-tel">WhatsApp do cliente</label><input id="cob-tel" type="tel" value="${esc(c.telefone || '')}" placeholder="(47) 99999-9999"><div class="ajuda" id="cob-aviso"></div></div>
+      <div class="acoes"><a class="btn" id="cob-zap" target="_blank" rel="noopener">💬 Abrir no WhatsApp</a><button class="btn sec" id="cob-copiar" type="button">Copiar</button></div>
+      <p class="ajuda">A mensagem abre no WhatsApp para você conferir e enviar. Ela não passa pela IA.</p>
+      <details class="ia-mao"><summary>Mudar o texto padrão</summary>
+        <textarea id="cob-modelo" rows="9" aria-label="Texto padrão">${esc(emp.modeloCobranca || MODELO_COBRANCA)}</textarea>
+        <p class="ajuda">O app troca {cliente}, {ordens}, {total} e {pagamento}. Vale para todos os clientes e aparelhos.</p>
+        <div class="acoes"><button class="btn sec" id="cob-salvar" type="button">Salvar texto</button><button class="btn sec" id="cob-original" type="button">Voltar ao original</button></div></details>
+    </div></div>`;
+  const msg = $('#cob-msg'), tel = $('#cob-tel'), zap = $('#cob-zap');
+  const atualizar = () => {
+    const w = linkWhatsApp(tel.value, msg.value);
+    zap.href = w.url;
+    zap.toggleAttribute('inert', !marcadas.size); zap.classList.toggle('apagado', !marcadas.size);
+    $('#cob-aviso').textContent = !marcadas.size ? 'Marque pelo menos uma OS.' : w.numero ? (w.fixo ? 'Parece telefone fixo: confira se tem WhatsApp.' : '') : 'Sem um celular com DDD, o WhatsApp vai pedir para escolher o contato.';
+  };
+  const montar = () => {
+    msg.value = mensagemCobranca(S.empresa().modeloCobranca || MODELO_COBRANCA, {
+      cliente: nomeDoCliente(id), pagamento: emp.pagamento,
+      ordens: d.ordens.filter(o => marcadas.has(o.os.id)).map(o => ({ numero: o.os.numero, data: o.os.data, servicos: resumoServicos(o.os), total: o.total })),
+    });
+    atualizar();
+  };
+  let mexida = false;
+  const refazer = () => { if (!mexida || confirm('Refazer a mensagem? O que você mudou nela será perdido.')) { mexida = false; montar(); } else atualizar(); };
+  msg.oninput = () => { mexida = true; atualizar(); };
+  tel.oninput = atualizar;
+  $$('#cob-os input').forEach(cx => cx.onchange = () => { marcadas[cx.checked ? 'add' : 'delete'](cx.value); refazer(); });
+  zap.onclick = () => { localStorage.setItem(COBRADOS, JSON.stringify({ ...cobrados(), [id]: hojeISO() })); };
+  $('#cob-copiar').onclick = async () => {
+    try { await navigator.clipboard.writeText(msg.value); } catch { msg.select(); document.execCommand('copy'); }
+    toast('Mensagem copiada ✔');
+  };
+  const guardar = v => { salvarEmpresa({ ...structuredClone(S.empresa()), modeloCobranca: v }); toast('Texto padrão salvo ✔'); refazer(); };
+  $('#cob-salvar').onclick = () => guardar($('#cob-modelo').value.trim());
+  $('#cob-original').onclick = () => { $('#cob-modelo').value = MODELO_COBRANCA; guardar(''); };
+  montar();
 }
 
 // ================= PERGUNTAR PARA A IA =================
@@ -963,7 +1123,7 @@ function desenharConversa(rolar = true) {
   el.innerHTML = conversa.map(m => m.de === 'eu' ? `<div class="msg eu">${IA.textoHTML(m.dito)}</div>`
     : `<div class="msg ia">${m.espera ? `🤖 ${esc(filtroIA.paraTela(m.status || 'Pensando…'))}`
       : m.erro ? `<span class="txt-erro">${esc(m.erro)}</span>`
-      : IA.respostaHTML(m.txt, filtroIA) + (m.usou.length ? `<div class="ajuda consultou">🔎 A IA consultou: ${esc(filtroIA.paraTela(m.usou.join('; ')))}</div>` : '')}</div>`).join('')
+      : IA.respostaHTML(m.txt, filtroIA) + (m.usou.length ? `<div class="ajuda consultou">🔎 A IA consultou: ${esc(filtroIA.paraTela(m.usou.join('; ')))}</div>` : '') + (m.usou.includes('ordens a receber') ? '<a class="btn sec peq" href="#/cobrar">💬 Cobrar pelo WhatsApp</a>' : '')}</div>`).join('')
     + (conversa.length && !aguardandoIA() ? '<button class="ia-limpar" type="button" id="ia-limpar">🗑️ Limpar conversa</button>' : '');
   const lp = $('#ia-limpar'); if (lp) lp.onclick = () => { conversa = []; filtroIA = null; desenharConversa(); };
   $$('#ia-prontas .chip, #ia-perguntar').forEach(b => { b.disabled = aguardandoIA(); });
@@ -1409,7 +1569,7 @@ S.aoErro(e => {
 
 // ================= INÍCIO =================
 const LINK_WEB = 'https://marcelom1.github.io/os-app/';
-const VERSAO_APP = '25';
+const VERSAO_APP = '26';
 if ('serviceWorker' in navigator) {
   // Procura versão nova ao abrir e sempre que o app volta para a tela
   navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(reg => {
@@ -1426,7 +1586,7 @@ if ('serviceWorker' in navigator) {
 }
 
 // Voltar da janela de voz também conta como "voltar para o app": não recarrega no meio da fala, do texto ou da conversa
-const usandoIA = () => !!(iaOcupada || ativandoIA || IA.ouvindo() || textoIA.trim() || perguntaIA.trim() || aguardandoIA() || (conversa.length && location.hash === '#/ia'));
+const usandoIA = () => !!(iaOcupada || ativandoIA || comentando() || location.hash.startsWith('#/cobrar/') || IA.ouvindo() || textoIA.trim() || perguntaIA.trim() || aguardandoIA() || (conversa.length && location.hash === '#/ia'));
 
 let iniciado = false;
 S.aoMudar(() => {
@@ -1447,6 +1607,7 @@ if (!S.configurado()) {
   telaMensagem('<p class="ajuda">Carregando...</p>');
   S.aoLogin(u => {
     iniciado = false; semAcesso = false;
+    for (const m in comentarios) delete comentarios[m];
     conversa = []; filtroIA = null; perguntaIA = textoIA = ''; avisosIA = null;
     if (!u) { telaLogin(); return; }
     telaMensagem('<p class="ajuda">Carregando dados...</p>');

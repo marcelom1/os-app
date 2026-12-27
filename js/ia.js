@@ -4,7 +4,7 @@
 //   Para a IA o cliente é "Cliente <código>"; a troca só é desfeita aqui, na tela.
 // - A IA só entende e consulta. Quem faz as contas é o app, e quem grava é a pessoa.
 import * as S from './store.js';
-import { calcItem, totaisOS, contasResumo, camposDoServico, itemVazio, historico, moeda, arred, num, dataBR, hojeISO, numeroOS, semAcento } from './calc.js';
+import { calcItem, totaisOS, contasResumo, totaisPorServico, camposDoServico, itemVazio, historico, moeda, arred, num, dataBR, hojeISO, numeroOS, semAcento } from './calc.js';
 import { nativo, ouvirNativo } from './nativo.js';
 
 // ================= CHAVE =================
@@ -519,22 +519,7 @@ const FUNCOES = {
   },
   totais_por_servico(a) {
     const [de, ate] = periodo(a);
-    const m = new Map();
-    let n = 0;
-    for (const o of S.listar('ordens')) {
-      if ((o.data || '') < de || (o.data || '') > ate || !(o.itens || []).length) continue;
-      n++;
-      for (const i of o.itens) {
-        const c = calcItem(i);
-        if (!i.servicoNome && !c.total && !num(i.quant)) continue;
-        const k = `${i.servicoId || semAcento(i.servicoNome).trim()}|${!!i.porHora}`;
-        if (!m.has(k)) m.set(k, { servico: S.obter('servicos', i.servicoId)?.descricao || i.servicoNome || 'sem nome', q: 0, metragem: 0, valor: 0, hora: !!i.porHora });
-        const t = m.get(k);
-        if (num(i.valorUnit) >= 0) t.q += num(i.quant); // linha de desconto não entra na quantidade
-        t.metragem += c.metragem; t.valor += c.total;
-      }
-    }
-    const l = [...m.values()].sort((x, y) => y.valor - x.valor);
+    const { n, lista: l } = totaisPorServico(S.listar('ordens'), de, ate, id => S.obter('servicos', id)?.descricao);
     return {
       ordens_com_servicos: n, valor_total: arred(l.reduce((s, x) => s + x.valor, 0)),
       servicos: l.map(x => ({ servico: x.servico, [x.hora ? 'horas' : 'quantidade']: arred(x.q, 3), ...(x.metragem ? { metragem: arred(x.metragem, 3) } : {}), valor: arred(x.valor) })),
@@ -587,6 +572,23 @@ export function responder(mensagens, filtro, { aoConsultar, aoIniciar }) {
     aoChamar: (nome, args) => { const r = rotuloConsulta(nome, args); if (r) aoConsultar(r); },
     aoIniciar,
   });
+}
+
+// ================= COMENTÁRIO DO FECHAMENTO =================
+/** f: resultado de fechamentoMes. Os números já vêm prontos do app; a IA só comenta. */
+export function comentarFechamento(f, filtro) {
+  const v = arred, antes = f.anterior;
+  const dados = {
+    mes: f.mes, ...(f.andamento ? { aviso: `mês em andamento, até o dia ${f.dia}; o mês anterior está contado só até o mesmo dia` } : {}),
+    total_das_os: v(f.total), quantidade_de_os: f.quantidade, valor_medio_por_os: v(f.medio), recebido_no_mes: v(f.recebido),
+    mes_anterior: { mes: antes.mes, total_das_os: v(antes.total), quantidade_de_os: antes.quantidade, recebido: v(antes.recebido) },
+    os_do_mes_ainda_a_receber: v(f.pendente), ...(f.prazo ? { dias_em_media_ate_receber: Math.round(f.prazo.dias) } : {}),
+    por_cliente: f.porCliente.slice(0, 15).map(([id, x]) => ({ cliente: filtro.rotulo(id), total: v(x) })),
+    por_servico: f.servicos.slice(0, 15).map(x => ({ servico: x.servico, valor: v(x.valor) })),
+    ultimos_12_meses: f.meses.map(x => ({ mes: x.m, total: v(x.total) })),
+    com_nota: v(f.mesComNota), sem_nota: v(f.mesSemNota),
+  };
+  return chamarGemini([{ role: 'user', parts: [{ text: `Fechamento do mês (valores em reais):\n${JSON.stringify(filtro.protegerTudo(dados))}\n\nComente este mês em até 4 itens curtos: o que foi bem, o que merece atenção e uma sugestão prática. Não repita todos os números.` }] }], INSTRUCOES_CHAT());
 }
 
 // ================= TEXTO DA CONVERSA → HTML =================

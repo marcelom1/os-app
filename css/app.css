@@ -373,3 +373,56 @@ body.ocultar-valores input:focus { color: inherit; text-shadow: none; }
 .ia-passos .btn { display: block; width: 100%; margin-top: 8px; }
 .ia-mao { margin: 10px 0; font-size: 14.5px; }
 .ia-mao summary { cursor: pointer; color: var(--cor); padding: 4px 0; }
+
+/* ===== Fechamento do mês, cobrança e gráficos ===== */
+:root { --g1: #8f4577; --g2: #c98500; --g-fraco: #d9c6d2; --g-grade: #ebe6e9; }
+.bloco { margin-bottom: 14px; }
+.atalhos { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 14px; }
+.mes-nav { flex-wrap: nowrap; align-items: center; }
+.mes-nav input { max-width: 200px; }
+.mes-nav .btn { font-size: 22px; line-height: 1; padding: 8px 16px; }
+.kpi .var { font-size: 13px; font-weight: 600; margin-top: 4px; color: var(--cinza); }
+.kpi .var span { font-weight: 400; color: var(--cinza); }
+.kpi .var.sobe { color: var(--ok); } .kpi .var.desce { color: var(--erro); }
+.destaques { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; font-size: 14.5px; line-height: 1.45; }
+.msg-ia { line-height: 1.5; margin-bottom: 12px; } .msg-ia .li { padding-left: 14px; text-indent: -10px; margin-bottom: 4px; } .msg-ia .esp { height: 8px; }
+
+.g-colunas { display: grid; grid-template-columns: 62px 1fr; row-gap: 6px; margin-top: 18px; }
+.g-eixo { position: relative; height: 160px; font-size: 11px; color: var(--cinza); }
+.g-eixo div { position: absolute; left: 0; transform: translateY(50%); white-space: nowrap; }
+.g-plano { height: 160px; display: flex; border-bottom: 1px solid var(--borda);
+  background: linear-gradient(var(--g-grade), var(--g-grade)) 0 0 / 100% 1px no-repeat, linear-gradient(var(--g-grade), var(--g-grade)) 0 50% / 100% 1px no-repeat; }
+.g-col { all: unset; flex: 1; height: 100%; display: flex; align-items: flex-end; justify-content: center; cursor: pointer; min-width: 0; }
+.g-col i { width: calc(100% - 6px); max-width: 24px; background: var(--g-fraco); border-radius: 4px 4px 0 0; }
+.g-col.destaque i { background: var(--g1); }
+.g-col:hover i, .g-col:focus-visible i { filter: brightness(.88); }
+.g-rotulos { grid-column: 2; display: flex; font-size: 11px; color: var(--cinza); }
+.g-rotulos span { flex: 1; text-align: center; min-width: 0; } .g-rotulos .destaque { font-weight: 700; color: var(--texto); }
+.g-barras { display: grid; gap: 12px; }
+.g-linha { display: grid; grid-template-columns: 1fr auto; gap: 4px 10px; font-size: 14.5px; }
+.g-nome { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.g-trilho { grid-column: 1 / -1; height: 10px; }
+.g-trilho i { display: block; height: 100%; min-width: 0; background: var(--g1); border-radius: 0 4px 4px 0; }
+.g-linha:hover .g-trilho i { filter: brightness(.88); }
+.g-partes { display: flex; gap: 2px; height: 14px; }
+.g-partes div { flex-basis: 0; min-width: 3px; border-radius: 4px; }
+.p1 { background: var(--g1); } .p2 { background: var(--g2); }
+.g-legenda { display: flex; flex-wrap: wrap; gap: 6px 18px; margin: 10px 0; font-size: 14.5px; }
+.g-legenda i { display: inline-block; width: 11px; height: 11px; border-radius: 3px; margin-right: 7px; }
+.g-tabela { margin-top: 12px; font-size: 14px; } .g-tabela summary { cursor: pointer; color: var(--cor); }
+.g-tabela table { width: 100%; border-collapse: collapse; margin-top: 6px; }
+.g-tabela th { text-align: left; font-weight: 400; } .g-tabela td { text-align: right; font-variant-numeric: tabular-nums; }
+.g-tabela th, .g-tabela td { padding: 5px 2px; border-bottom: 1px solid var(--borda); }
+#dica { position: fixed; z-index: 30; pointer-events: none; background: #fff; border: 1px solid var(--borda); border-radius: 8px;
+  box-shadow: 0 4px 14px rgba(0,0,0,.18); padding: 7px 11px; font-size: 13px; max-width: 240px; }
+#dica b { display: block; font-size: 15px; } #dica > span:not(.dinheiro) { color: var(--cinza); }
+
+.cobrar { color: var(--cor); }
+.cob-linha { display: grid; grid-template-columns: auto 1fr auto; gap: 12px; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--borda); font-size: 14.5px; }
+.cob-linha:last-child { border-bottom: 0; } .cob-linha input { width: 20px; height: 20px; } .cob-linha .sub { color: var(--cinza); font-size: 13px; }
+#cob-msg { min-height: 260px; line-height: 1.4; }
+.btn.apagado { opacity: .5; }
+.msg .btn { display: inline-block; margin-top: 10px; }
+body.ocultar-valores #cob-msg:not(:focus) { color: transparent; text-shadow: 0 0 9px rgba(0,0,0,.55); }
+.kpi .var:not(.sobe):not(.desce) { font-weight: 400; }
+.g-barras + .ajuda { margin-top: 12px; }
